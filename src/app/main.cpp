@@ -1,0 +1,49 @@
+// This part of the code provides info for Skyward Ruins - a procedurally generated 3D platformer in C++ / OpenGL 4.5.
+// Milestone 1: window, shaders, fly camera, procedural sky and level generation.
+//
+// Command line (all optional):
+//   --seed N            generate level seed N (default 1)
+//   --width W --height H
+//   --no-vsync          uncapped frame rate
+//   --smoke-test N      render N frames with a scripted camera, then exit
+//   --screenshot FILE   with --smoke-test: save the final frame as a .bmp
+
+#include "app/App.h"
+#include "util/Paths.h"
+
+#include <cstdio>
+#include <cstdlib>
+#include <exception>
+#include <string>
+
+int main(int argc, char** argv) {
+    sr::AppOptions options;
+    for (int i = 1; i < argc; ++i) {
+        const std::string arg = argv[i];
+        const bool hasValue = i + 1 < argc;
+        if (arg == "--seed" && hasValue) {
+            options.seed = static_cast<uint32_t>(std::strtoul(argv[++i], nullptr, 10));
+        } else if (arg == "--width" && hasValue) {
+            options.width = std::atoi(argv[++i]);
+        } else if (arg == "--height" && hasValue) {
+            options.height = std::atoi(argv[++i]);
+        } else if (arg == "--no-vsync") {
+            options.vsync = false;
+        } else if (arg == "--smoke-test" && hasValue) {
+            options.smokeTestFrames = std::atoi(argv[++i]);
+        } else if (arg == "--screenshot" && hasValue) {
+            options.screenshotPath = argv[++i];
+        } else {
+            std::fprintf(stderr, "Unknown or incomplete argument: %s\n", arg.c_str());
+            return 2;
+        }
+    }
+
+    try {
+        sr::App app(options, sr::findResourceRoot(argc > 0 ? argv[0] : nullptr));
+        return app.run();
+    } catch (const std::exception& e) {
+        std::fprintf(stderr, "Fatal error: %s\n", e.what());
+        return 1;
+    }
+}

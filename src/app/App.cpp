@@ -16,6 +16,8 @@ namespace {
 
 constexpr float kMouseSensitivity = 0.0025f; // This part of the code is for the radians per pixel
 constexpr float kFlySpeed = 12.0f;           // This part of the code is for the units per second (x4 with Shift)
+constexpr double kFixedStep = 1.0 / 120.0;   // physics runs at a fixed 120 Hz, whatever the frame rate
+const glm::vec3 kCameraTargetOffset(0.0f, 0.6f, 0.0f); // orbit around the player's chest, not their feet
 
 glm::vec4 platformColour(const PlatformDesc& p, size_t index) {
     switch (p.type) {
@@ -36,23 +38,43 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
     : m_options(options),
       m_window(WindowConfig{options.width, options.height, "Skyward Ruins", options.vsync, false, true, 4}),
       m_generator(m_physics),
-      m_camera({0.0f, 9.0f, 16.0f}, 0.0f, -0.4f) {
+      m_camera({0.0f, 9.0f, 16.0f}, 0.0f, -0.4f),
+      m_player(m_physics) {
     m_renderer = std::make_unique<Renderer>(resourceRoot + "shaders/");
     m_window.setMouseCaptured(m_options.smokeTestFrames == 0);
     generate(m_options.seed);
 
     std::printf(
         "\nControls\n"
-        "  Mouse            look around      Tab   free / capture the mouse\n"
-        "  WASD             fly              E / Q fly up / down   Shift  fly faster\n"
-        "  N / B            next / previous seed\n"
-        "  F1               wireframe        F12   screenshot      Esc    quit\n\n");
+        "  WASD / arrows    move             Space  jump (hold for higher)\n"
+        "  Mouse / Q E      orbit camera     Scroll zoom           Tab  free / capture the mouse\n"
+        "  R                back to start    N / B  next / previous seed\n"
+        "  F2               free-fly camera (WASD fly, E / Q up / down, Shift faster)\n"
+        "  F1               wireframe        F12    screenshot     Esc  quit\n\n");
 }
 
 void App::generate(uint32_t seed) {
     m_options.seed = seed;
     m_level = m_generator.generate(seed);
     std::printf("Seed %u: %zu platforms, %zu crystal spots\n", seed, m_level.platforms.size(), m_level.crystals.size());
+
+    // One collision box per platform (moving platforms stay still until milestone 3).
+    m_colliders.clear();
+    for (const PlatformDesc& p : m_level.platforms) {
+        m_colliders.push_back(p.bounds());
+    }
+    m_colliderDeltas.assign(m_colliders.size(), glm::vec3(0.0f));
+
+    m_checkpoint = m_level.spawn;
+    m_falls = 0;
+    respawn();
+    m_orbit.setYaw(0.0f);
+    m_orbit.snapTo(m_player.centre() + kCameraTargetOffset);
+}
+
+void App::respawn() {
+    m_player.reset(m_checkpoint);
+    m_prevPlayerCentre = m_player.centre();
 }
 
 void App::handleInput(float dt) {
@@ -63,6 +85,19 @@ void App::handleInput(float dt) {
     if (in.wasPressed(GLFW_KEY_N)) generate(m_options.seed + 1);
     if (in.wasPressed(GLFW_KEY_B) && m_options.seed > 1) generate(m_options.seed - 1);
     if (in.wasPressed(GLFW_KEY_F1)) m_wireframe = !m_wireframe;
+    if (in.wasPressed(GLFW_KEY_F2)) m_freeCamera = !m_freeCamera;
+    if (in.wasPressed(GLFW_KEY_R)) {
+        m_checkpoint = m_level.spawn;
+        respawn();
+    }
+
+    if (!m_freeCamera) {
+        // Queue jump presses so a press between two physics steps is never lost.
+        if (in.wasPressed(GLFW_KEY_SPACE) || in.gamepad().jumpPressed) {
+            m_jumpQueued = true;
+        }
+        return; // the player moves in fixedUpdate, the orbit camera in updateCamera
+    }
 
     if (m_options.smokeTestFrames > 0) {
         // This part of the code is for the scripted camera for automated runs: drift forward while turning slowly.
@@ -89,11 +124,78 @@ void App::handleInput(float dt) {
     }
 }
 
-RenderScene App::buildScene(float time) const {
+void App::updateCamera(float dt) {
+    const Input& in = m_window.input();
+    if (!m_freeCamera) {
+        if (m_window.mouseCaptured()) {
+            const glm::vec2 md = in.mouseDelta();
+            m_orbit.addInput(-md.x * kMouseSensitivity, md.y * kMouseSensitivity, 0.0f);
+        }
+        float keyYaw = 0.0f;
+        if (in.isDown(GLFW_KEY_Q)) keyYaw += 2.2f * dt;
+        if (in.isDown(GLFW_KEY_E)) keyYaw -= 2.2f * dt;
+        const glm::vec2 rs = in.gamepad().rightStick;
+        m_orbit.addInput(keyYaw - rs.x * 2.8f * dt, rs.y * 1.8f * dt, -in.scrollDelta());
+        if (m_options.smokeTestFrames > 0) {
+            m_orbit.addInput(0.15f * dt, 0.0f, 0.0f); // slow orbit so screenshots show depth
+        }
+    }
+    m_orbit.follow(m_player.centre() + kCameraTargetOffset, dt);
+}
+
+PlayerInput App::gatherPlayerInput() {
+    const Input& in = m_window.input();
+    PlayerInput p;
+    p.cameraYaw = m_orbit.yaw(); // movement is relative to where the camera looks
+    if (m_freeCamera) {
+        return p; // WASD flies the debug camera instead
+    }
+    if (m_options.smokeTestFrames > 0) {
+        // Scripted run for automated testing: run forward and hop periodically.
+        p.move = {0.0f, 1.0f};
+        p.jumpHeld = (m_frame % 50) < 25;
+        p.jumpPressed = (m_frame % 50) == 0;
+        return p;
+    }
+    if (in.isDown(GLFW_KEY_W) || in.isDown(GLFW_KEY_UP)) p.move.y += 1.0f;
+    if (in.isDown(GLFW_KEY_S) || in.isDown(GLFW_KEY_DOWN)) p.move.y -= 1.0f;
+    if (in.isDown(GLFW_KEY_D) || in.isDown(GLFW_KEY_RIGHT)) p.move.x += 1.0f;
+    if (in.isDown(GLFW_KEY_A) || in.isDown(GLFW_KEY_LEFT)) p.move.x -= 1.0f;
+    if (in.gamepad().connected) {
+        p.move += glm::vec2(in.gamepad().leftStick.x, -in.gamepad().leftStick.y);
+    }
+    p.jumpHeld = in.isDown(GLFW_KEY_SPACE) || in.gamepad().jumpDown;
+    p.jumpPressed = m_jumpQueued;
+    return p;
+}
+
+void App::fixedUpdate(float dt) {
+    m_prevPlayerCentre = m_player.centre();
+    const PlayerInput input = gatherPlayerInput();
+    m_jumpQueued = false;
+    m_player.update(dt, input, m_colliders, m_colliderDeltas);
+
+    // Checkpoint: the last start or normal platform the player stood on.
+    if (m_player.isGrounded() && m_player.groundIndex() >= 0) {
+        const PlatformDesc& p = m_level.platforms[m_player.groundIndex()];
+        if (p.type == PlatformType::Start || p.type == PlatformType::Normal) {
+            m_checkpoint = glm::vec3(p.centre.x, p.top(), p.centre.z);
+        }
+    }
+
+    // Fell off the level: back to the checkpoint.
+    if (m_player.centre().y < m_level.killHeight) {
+        ++m_falls;
+        respawn();
+    }
+}
+
+RenderScene App::buildScene(float time, float alpha) const {
     RenderScene s;
-    s.view = m_camera.view();
-    s.projection = m_camera.projection(m_window.aspect());
-    s.cameraPos = m_camera.position();
+    const float aspect = m_window.aspect();
+    s.view = m_freeCamera ? m_camera.view() : m_orbit.view();
+    s.projection = m_freeCamera ? m_camera.projection(aspect) : m_orbit.projection(aspect);
+    s.cameraPos = m_freeCamera ? m_camera.position() : m_orbit.position();
     s.time = time;
 
     s.platforms.reserve(m_level.platforms.size());
@@ -103,6 +205,17 @@ RenderScene App::buildScene(float time) const {
         const glm::mat4 model = glm::scale(glm::translate(glm::mat4(1.0f), p.centre), p.halfExtents);
         s.platforms.push_back({model, platformColour(p, i)});
     }
+
+    // Player: a box for now (the robot model arrives in milestone 4), plus a dark
+    // "visor" on the front so you can see which way it faces. Its position is blended
+    // between the last two physics steps so movement looks smooth at any frame rate.
+    const glm::vec3 centre = glm::mix(m_prevPlayerCentre, m_player.centre(), alpha);
+    glm::mat4 body = glm::translate(glm::mat4(1.0f), centre);
+    body = glm::rotate(body, m_player.facingYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
+    s.platforms.push_back({glm::scale(body, m_player.halfExtents()), {0.85f, 0.12f, 0.15f, 1.0f}});
+    const glm::vec3 visorSize(0.22f, 0.10f, 0.04f);
+    const glm::mat4 visor = glm::translate(body, glm::vec3(0.0f, 0.38f, m_player.halfExtents().z + visorSize.z));
+    s.platforms.push_back({glm::scale(visor, visorSize), {0.05f, 0.08f, 0.12f, 1.0f}});
     return s;
 }
 
@@ -112,9 +225,10 @@ void App::updateTitle(float frameDt) {
     if (m_titleTimer < 0.5f) {
         return;
     }
-    char buf[160];
-    std::snprintf(buf, sizeof(buf), "Skyward Ruins | seed %u | %zu platforms | %.0f fps | %d draw calls",
-                  m_options.seed, m_level.platforms.size(), m_titleFrames / m_titleTimer, m_renderer->drawCalls());
+    char buf[200];
+    std::snprintf(buf, sizeof(buf), "Skyward Ruins | seed %u | %zu platforms | falls %d | %.0f fps | %d draw calls%s",
+                  m_options.seed, m_level.platforms.size(), m_falls, m_titleFrames / m_titleTimer,
+                  m_renderer->drawCalls(), m_freeCamera ? " | FREE CAMERA" : "");
     m_window.setTitle(buf);
     m_titleTimer = 0.0f;
     m_titleFrames = 0;
@@ -152,7 +266,7 @@ void App::saveScreenshot(const std::string& path) const {
 
 int App::run() {
     double last = m_window.time();
-    int frame = 0;
+    double accumulator = 0.0;
     int screenshotCount = 0;
 
     while (!m_window.shouldClose()) {
@@ -166,12 +280,22 @@ int App::run() {
         m_window.pollEvents();
         handleInput(dt);
 
+        // Fixed-timestep physics: run as many 120 Hz steps as the frame's time covers.
+        // The leftover fraction (alpha) blends the player between steps when drawing.
+        accumulator += dt;
+        while (accumulator >= kFixedStep) {
+            fixedUpdate(static_cast<float>(kFixedStep));
+            accumulator -= kFixedStep;
+        }
+        const float alpha = static_cast<float>(accumulator / kFixedStep);
+        updateCamera(dt);
+
         const glm::ivec2 fb = m_window.framebufferSize();
         if (fb.x > 0 && fb.y > 0) { // This part of the code is for the skip rendering while minimised
-            m_renderer->render(buildScene(static_cast<float>(now)), fb, m_wireframe);
+            m_renderer->render(buildScene(static_cast<float>(now), alpha), fb, m_wireframe);
         }
 
-        const bool lastSmokeFrame = m_options.smokeTestFrames > 0 && frame + 1 >= m_options.smokeTestFrames;
+        const bool lastSmokeFrame = m_options.smokeTestFrames > 0 && m_frame + 1 >= m_options.smokeTestFrames;
         if (lastSmokeFrame && !m_options.screenshotPath.empty()) {
             saveScreenshot(m_options.screenshotPath);
         }
@@ -182,9 +306,9 @@ int App::run() {
         m_window.swapBuffers();
         m_window.input().endFrame();
         updateTitle(dt);
-        ++frame;
+        ++m_frame;
         if (lastSmokeFrame) {
-            std::printf("Smoke test finished: %d frames\n", frame);
+            std::printf("Smoke test finished: %d frames, %d falls\n", m_frame, m_falls);
             break;
         }
     }

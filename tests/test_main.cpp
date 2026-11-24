@@ -6,7 +6,9 @@
 #include "game/AABB.h"
 #include "game/FlyCamera.h"
 #include "game/LevelGenerator.h"
+#include "game/OrbitCamera.h"
 #include "game/Physics.h"
+#include "game/Player.h"
 #include "game/Primitives.h"
 
 #include <glm/gtc/matrix_transform.hpp>
@@ -171,6 +173,160 @@ TEST(fly_camera_moves_where_it_looks) {
     CHECK_NEAR(cam.position().y, 3.0f, 1e-4f);
     cam.rotate(0.0f, 10.0f);                 // This part of the code is for the pitch is clamped so the view never flips
     CHECK(cam.forward().y < 1.0f && cam.forward().y > 0.99f);
+}
+
+TEST(falling_box_lands_exactly_on_platform) {
+    const std::vector<AABB> world = {AABB::fromCentre({0, -0.5f, 0}, {5, 0.5f, 5})};
+    glm::vec3 centre(0, 3, 0);
+    glm::vec3 vel(0, -10, 0);
+    const glm::vec3 half(0.35f, 0.7f, 0.35f);
+    const CollisionResult r = moveAndCollide(centre, half, vel, {0, -5, 0}, world);
+    CHECK(r.grounded);
+    CHECK(r.groundIndex == 0);
+    CHECK_NEAR(centre.y, 0.7f, 1e-3f);
+    CHECK_NEAR(vel.y, 0.0f, 1e-6f);
+}
+
+TEST(wall_blocks_horizontal_movement) {
+    const std::vector<AABB> world = {AABB::fromCentre({3, 0, 0}, {1, 5, 5})};
+    glm::vec3 centre(0, 0, 0);
+    glm::vec3 vel(10, 0, 0);
+    const glm::vec3 half(0.5f);
+    const CollisionResult r = moveAndCollide(centre, half, vel, {5, 0, 0}, world);
+    CHECK(r.hitWall);
+    CHECK(!r.grounded);
+    CHECK_NEAR(centre.x, 1.5f, 1e-3f);
+    CHECK_NEAR(vel.x, 0.0f, 1e-6f);
+}
+
+TEST(penetration_is_resolved_along_shallowest_axis) {
+    const std::vector<AABB> world = {AABB::fromCentre({0, 0, 0}, {1, 1, 1})};
+    glm::vec3 centre(1.3f, 0.2f, 0.0f); // overlaps by 0.2 on X (half 0.5)
+    resolvePenetration(centre, glm::vec3(0.5f), world);
+    CHECK(centre.x >= 1.5f);
+    CHECK_NEAR(centre.y, 0.2f, 1e-6f);
+}
+
+// ---------------------------------------------------------------- Player
+
+std::vector<AABB> flatGround() { return {AABB::fromCentre({0, -0.5f, 0}, {50, 0.5f, 50})}; }
+
+void settle(Player& player, const std::vector<AABB>& world, int steps = 30) {
+    const std::vector<glm::vec3> deltas(world.size(), glm::vec3(0.0f));
+    for (int i = 0; i < steps; ++i) {
+        player.update(1.0f / 120.0f, PlayerInput{}, world, deltas);
+    }
+}
+
+TEST(player_settles_on_ground) {
+    const JumpPhysics phys;
+    Player player(phys);
+    const auto world = flatGround();
+    player.reset({0, 0, 0});
+    settle(player, world);
+    CHECK(player.isGrounded());
+    CHECK_NEAR(player.feet().y, 0.0f, 1e-3f);
+}
+
+TEST(player_jump_reaches_predicted_apex) {
+    const JumpPhysics phys;
+    Player player(phys);
+    const auto world = flatGround();
+    const std::vector<glm::vec3> deltas(1, glm::vec3(0.0f));
+    player.reset({0, 0, 0});
+    settle(player, world);
+
+    PlayerInput in;
+    in.jumpPressed = true;
+    in.jumpHeld = true;
+    float maxFeet = 0.0f;
+    bool landed = false;
+    for (int i = 0; i < 240 && !landed; ++i) {
+        const PlayerEvents ev = player.update(1.0f / 120.0f, in, world, deltas);
+        in.jumpPressed = false;
+        maxFeet = std::max(maxFeet, player.feet().y);
+        landed = ev.landed;
+    }
+    CHECK(landed);
+    CHECK_NEAR(maxFeet, phys.apexHeight(phys.jumpSpeed), 0.1f);
+}
+
+TEST(releasing_jump_early_gives_lower_hop) {
+    const JumpPhysics phys;
+    Player player(phys);
+    const auto world = flatGround();
+    const std::vector<glm::vec3> deltas(1, glm::vec3(0.0f));
+    player.reset({0, 0, 0});
+    settle(player, world);
+
+    PlayerInput in;
+    in.jumpPressed = true;
+    in.jumpHeld = true;
+    float maxFeet = 0.0f;
+    for (int i = 0; i < 240; ++i) {
+        player.update(1.0f / 120.0f, in, world, deltas);
+        in.jumpPressed = false;
+        in.jumpHeld = i < 5; // let go almost immediately
+        maxFeet = std::max(maxFeet, player.feet().y);
+    }
+    CHECK(maxFeet < phys.apexHeight(phys.jumpSpeed) * 0.6f);
+}
+
+TEST(coyote_time_allows_late_jump) {
+    const JumpPhysics phys;
+    Player player(phys);
+    // Narrow ledge; walk off the +X edge, then press jump shortly after.
+    const std::vector<AABB> world = {AABB::fromCentre({0, -0.5f, 0}, {1, 0.5f, 1})};
+    const std::vector<glm::vec3> deltas(1, glm::vec3(0.0f));
+    player.reset({0.0f, 0, 0});
+    settle(player, world);
+
+    PlayerInput walk;
+    walk.move = {1.0f, 0.0f}; // strafe right = +X when yaw is 0
+    int stepsSinceLeft = -1;
+    bool jumped = false;
+    for (int i = 0; i < 240 && !jumped; ++i) {
+        PlayerInput in = walk;
+        if (stepsSinceLeft >= 0) {
+            ++stepsSinceLeft;
+        }
+        if (!player.isGrounded() && stepsSinceLeft < 0) {
+            stepsSinceLeft = 0;
+        }
+        if (stepsSinceLeft == 6) { // 50 ms after leaving the ledge
+            in.jumpPressed = in.jumpHeld = true;
+        }
+        jumped = player.update(1.0f / 120.0f, in, world, deltas).jumped;
+    }
+    CHECK(jumped);
+}
+
+TEST(player_rides_moving_platform) {
+    const JumpPhysics phys;
+    Player player(phys);
+    std::vector<AABB> world = {AABB::fromCentre({0, -0.5f, 0}, {2, 0.5f, 2})};
+    std::vector<glm::vec3> deltas(1, glm::vec3(0.0f));
+    player.reset({0, 0, 0});
+    settle(player, world);
+
+    const float startX = player.centre().x;
+    deltas[0] = {0.01f, 0.0f, 0.0f};
+    for (int i = 0; i < 50; ++i) {
+        world[0] = AABB::fromCentre(world[0].centre() + deltas[0], world[0].halfExtents());
+        player.update(1.0f / 120.0f, PlayerInput{}, world, deltas);
+    }
+    CHECK_NEAR(player.centre().x - startX, 0.5f, 0.02f);
+    CHECK(player.isGrounded());
+}
+
+TEST(orbit_camera_sits_behind_target_and_clamps) {
+    OrbitCamera cam;
+    cam.snapTo({0, 0, 0});
+    CHECK(cam.position().z > 0.0f);        // yaw 0: behind the target, looking towards -Z
+    CHECK(cam.position().y > 0.0f);        // default pitch looks slightly down
+    cam.addInput(0.0f, 10.0f, 100.0f);     // extreme pitch and zoom are clamped
+    CHECK(cam.pitch() <= OrbitCamera::kMaxPitch);
+    CHECK(cam.distance() <= OrbitCamera::kMaxDistance);
 }
 
 } // This part of the code is for the namespace

@@ -2,8 +2,8 @@
 
 A procedurally generated 3D platformer in C++17 and **OpenGL 4.5 (core profile)**, built for COMP3016 Immersive Game Technologies.
 
-**Current milestone (1 of 5): window, shaders, camera, procedural sky and level generation.**
-The game opens a window, generates a winding path of floating platforms from a seed and draws it under a procedural sky. You can fly around the path to inspect it. The player, physics, lighting with shadows, models, sound and HUD arrive in later milestones (see [Roadmap](#roadmap)).
+**Current milestone (2 of 5): player controller, collision, fixed-timestep physics and a third-person camera.**
+A winding path of floating platforms is generated from a seed and drawn under a procedural sky. You control a small explorer (a red box for now) and run and jump along the path. Falling off sends you back to the last platform you stood on. Moving platforms, crystals, shadows, models, sound and the HUD arrive in later milestones (see [Roadmap](#roadmap)).
 
 ![screenshot](docs/screenshot.png)
 
@@ -11,17 +11,19 @@ The game opens a window, generates a winding path of floating platforms from a s
 
 | Action | Key |
 |---|---|
-| Look around | Mouse |
-| Fly | WASD |
-| Fly up / down | E / Q |
-| Fly faster | Hold Shift |
+| Move | WASD / arrow keys (or left stick) |
+| Jump (hold for higher) | Space (or A) |
+| Orbit camera | Mouse, Q / E (or right stick) |
+| Zoom | Scroll wheel |
 | Free / capture the mouse | Tab |
+| Back to the start | R |
 | Next / previous seed | N / B |
+| Free-fly debug camera | F2 (then WASD to fly, E / Q up / down, Shift faster) |
 | Wireframe | F1 |
 | Screenshot (.bmp) | F12 |
 | Quit | Esc |
 
-## What's in this milestone
+## What's in the project so far
 
 | Feature | Where | Notes |
 |---|---|---|
@@ -32,7 +34,12 @@ The game opens a window, generates a winding path of floating platforms from a s
 | Procedural sky | `shaders/sky.*` | Full-screen triangle; gradient, sun, value-noise clouds and haze below the horizon |
 | Lighting | `shaders/lit.*` | Blinn-Phong sun, hemisphere ambient, face-edge darkening, fog, ACES tone mapping |
 | **Procedural level generation** | `game/LevelGenerator` | Seeded random walk of platforms. Gaps and height steps come from the jump's projectile formula (`JumpPhysics`), and every jump is checked for reachability before a platform is accepted |
-| Fly camera | `game/FlyCamera` | Mouse-look and WASD flying, for inspecting levels |
+| Fly camera | `game/FlyCamera` | Mouse-look and WASD flying; now a debug view (F2) for inspecting levels |
+| **Player controller** *(milestone 2)* | `game/Player` | Camera-relative movement with acceleration, variable jump height (release early for a short hop), coyote time (0.1 s) and jump buffering (0.12 s). Uses the same `JumpPhysics` numbers as the generator |
+| **Collision** *(milestone 2)* | `game/Physics` | AABB collision resolved one axis at a time (X, Z, then Y), with sub-steps so fast falls can't pass through thin platforms, and push-out for overlaps |
+| **Fixed-timestep physics** *(milestone 2)* | `app/App` | Physics runs at a steady 120 Hz whatever the frame rate. The player is drawn blended between the last two steps, so movement stays smooth |
+| **Third-person camera** *(milestone 2)* | `game/OrbitCamera` | Orbits the player with smoothed, frame-rate-independent following; pitch and zoom are clamped |
+| Checkpoints and respawn *(milestone 2)* | `app/App` | Falling below the level returns you to the last start or normal platform you stood on |
 
 Platform colours show their type: green = start, sand = normal, blue = moving, orange = bounce pad, purple = goal.
 
@@ -54,7 +61,9 @@ Options: `--seed N`, `--width W --height H`, `--no-vsync`, `--smoke-test FRAMES`
 
 ## Testing
 
-`sr_tests` (run with `ctest --output-on-failure`) has 10 tests and about 2,600 checks. They cover AABB maths, the jump-reach formula, generator determinism, **every jump in 500 seeds being reachable**, no overlapping platforms, level structure, cube winding, and the fly camera.
+`sr_tests` (run with `ctest --output-on-failure`) has 19 tests and about 2,650 checks. They cover:
+- AABB maths, the jump-reach formula, generator determinism, **every jump in 500 seeds being reachable**, no overlapping platforms, level structure, cube winding, the fly camera
+- *(milestone 2)* landing exactly on a platform, walls stopping movement, push-out from overlaps, the player settling on the ground, **jump height matching the formula**, short hops when jump is released early, coyote time, riding a moving platform, and the orbit camera's limits
 The game logic (`sr_core`) contains no OpenGL, which is why it can be tested without a window.
 
 ## Project layout
@@ -64,7 +73,8 @@ src/
   app/    App (main loop) and main()
   core/   Window (GLFW + GLAD), Input, GL debug output
   gfx/    Shader, Mesh, Renderer
-  game/   (no OpenGL) LevelGenerator, Physics (JumpPhysics), FlyCamera, Primitives, AABB
+  game/   (no OpenGL) LevelGenerator, Physics (JumpPhysics + collision), Player,
+          OrbitCamera, FlyCamera, Primitives, AABB
   util/   Resource path lookup
 shaders/  lit, sky (.vert/.frag)
 tests/    Unit tests
@@ -73,8 +83,8 @@ external/ GLAD (generated for GL 4.5 core)
 
 ## Roadmap
 
-1. **Window, shaders, camera, sky, level generation** ← this milestone
-2. Player controller, collision, fixed timestep, physics tests
+1. ~~Window, shaders, camera, sky, level generation~~ (done)
+2. **Player controller, collision, fixed timestep, physics tests** ← this milestone
 3. Moving platforms, bounce pads, crystals, portal
 4. Shadow mapping, procedural terrain and textures, Assimp models
 5. Instancing, frustum culling, HUD, irrKlang audio, polish

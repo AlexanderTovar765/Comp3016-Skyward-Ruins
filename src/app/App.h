@@ -2,11 +2,14 @@
 #include "core/Window.h"
 #include "game/FlyCamera.h"
 #include "game/LevelGenerator.h"
+#include "game/OrbitCamera.h"
+#include "game/Player.h"
 #include "gfx/Renderer.h"
 
 #include <cstdint>
 #include <memory>
 #include <string>
+#include <vector>
 
 namespace sr {
 
@@ -21,6 +24,8 @@ struct AppOptions {
 };
 
 //This part of the code is for myself declaring Milestone 1: generate a level from a seed and lets you fly around it.
+// Milestone 2: adds the player (third-person camera, collision, fixed-timestep physics).
+// The fly camera stays as a debug view (F2).
 class App {
 public:
     App(const AppOptions& options, const std::string& resourceRoot);
@@ -28,8 +33,12 @@ public:
 
 private:
     void generate(uint32_t seed);
+    void respawn();
     void handleInput(float dt);
-    RenderScene buildScene(float time) const;
+    void updateCamera(float dt);
+    PlayerInput gatherPlayerInput();
+    void fixedUpdate(float dt);
+    RenderScene buildScene(float time, float alpha) const;
     void updateTitle(float frameDt);
     void saveScreenshot(const std::string& path) const;
 
@@ -42,8 +51,20 @@ private:
     JumpPhysics m_physics;
     LevelGenerator m_generator;
     LevelDesc m_level;
-    FlyCamera m_camera;
+    FlyCamera m_camera;      // debug free camera (F2)
+    OrbitCamera m_orbit;     // third-person camera that follows the player
+    bool m_freeCamera = false;
     bool m_wireframe = false;
+
+    // Player and physics
+    Player m_player;
+    std::vector<AABB> m_colliders;          // one box per platform
+    std::vector<glm::vec3> m_colliderDeltas; // all zero until platforms move (milestone 3)
+    glm::vec3 m_prevPlayerCentre{0.0f};     // for smooth rendering between physics steps
+    glm::vec3 m_checkpoint{0.0f};
+    bool m_jumpQueued = false;
+    int m_falls = 0;
+    int m_frame = 0;
 
     float m_titleTimer = 0.0f;
     int m_titleFrames = 0;

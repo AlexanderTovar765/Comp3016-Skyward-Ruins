@@ -1,11 +1,12 @@
 // This part of the code provides info for Skyward Ruins - a procedurally generated 3D platformer in C++ / OpenGL 4.5.
 // Milestone 1: window, shaders, fly camera, procedural sky and level generation.
+// Milestone 2: player controller, collision, fixed-timestep physics, third-person camera.
 //
 // Command line (all optional):
 //   --seed N            generate level seed N (default 1)
 //   --width W --height H
 //   --no-vsync          uncapped frame rate
-//   --smoke-test N      render N frames with a scripted camera, then exit
+//   --smoke-test N      render N frames with scripted input, then exit
 //   --screenshot FILE   with --smoke-test: save the final frame as a .bmp
 
 #include "app/App.h"

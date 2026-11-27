@@ -58,12 +58,8 @@ void App::generate(uint32_t seed) {
     m_level = m_generator.generate(seed);
     std::printf("Seed %u: %zu platforms, %zu crystal spots\n", seed, m_level.platforms.size(), m_level.crystals.size());
 
-    // One collision box per platform (moving platforms stay still until milestone 3).
-    m_colliders.clear();
-    for (const PlatformDesc& p : m_level.platforms) {
-        m_colliders.push_back(p.bounds());
-    }
-    m_colliderDeltas.assign(m_colliders.size(), glm::vec3(0.0f));
+    // The Level moves the moving platforms and gives the player their collision boxes.
+    m_world = std::make_unique<Level>(m_level);
 
     m_checkpoint = m_level.spawn;
     m_falls = 0;
@@ -170,10 +166,18 @@ PlayerInput App::gatherPlayerInput() {
 }
 
 void App::fixedUpdate(float dt) {
+    m_world->update(dt); // move platforms first, so the player can ride them this step
     m_prevPlayerCentre = m_player.centre();
     const PlayerInput input = gatherPlayerInput();
     m_jumpQueued = false;
-    m_player.update(dt, input, m_colliders, m_colliderDeltas);
+    const PlayerEvents events = m_player.update(dt, input, m_world->colliders(), m_world->colliderDeltas());
+
+    // Bounce pads: landing on one launches the player much higher than a jump.
+    // The generator already plans the next platform for this bigger arc.
+    if (events.landed && m_player.groundIndex() >= 0 &&
+        m_level.platforms[m_player.groundIndex()].type == PlatformType::Bounce) {
+        m_player.launch(m_physics.bounceSpeed);
+    }
 
     // Checkpoint: the last start or normal platform the player stood on.
     if (m_player.isGrounded() && m_player.groundIndex() >= 0) {
@@ -202,7 +206,8 @@ RenderScene App::buildScene(float time, float alpha) const {
     for (size_t i = 0; i < m_level.platforms.size(); ++i) {
         const PlatformDesc& p = m_level.platforms[i];
         // This part of the code is for the cube mesh spans -1..1, so scaling by the half-extents gives the platform's size.
-        const glm::mat4 model = glm::scale(glm::translate(glm::mat4(1.0f), p.centre), p.halfExtents);
+        // Moving platforms are drawn blended between physics steps, like the player.
+        const glm::mat4 model = glm::scale(glm::translate(glm::mat4(1.0f), m_world->platformCentre(i, alpha)), p.halfExtents);
         s.platforms.push_back({model, platformColour(p, i)});
     }
 

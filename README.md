@@ -2,8 +2,8 @@
 
 A procedurally generated 3D platformer in C++17 and **OpenGL 4.5 (core profile)**, built for COMP3016 Immersive Game Technologies.
 
-**Current milestone (2 of 5): player controller, collision, fixed-timestep physics and a third-person camera.**
-A winding path of floating platforms is generated from a seed and drawn under a procedural sky. You control a small explorer (a red box for now) and run and jump along the path. Falling off sends you back to the last platform you stood on. Moving platforms, crystals, shadows, models, sound and the HUD arrive in later milestones (see [Roadmap](#roadmap)).
+**Current milestone (2.5 of 5): moving platforms and bounce pads.**
+A winding path of floating platforms is generated from a seed and drawn under a procedural sky. You control a small explorer (a red box for now) and run and jump along the path. Blue platforms swing from side to side and carry you with them; orange bounce pads launch you up to higher platforms. Falling off sends you back to the last platform you stood on. Crystals, the exit portal, shadows, models, sound and the HUD arrive in later milestones (see [Roadmap](#roadmap)).
 
 ![screenshot](docs/screenshot.png)
 
@@ -40,6 +40,8 @@ A winding path of floating platforms is generated from a seed and drawn under a 
 | **Fixed-timestep physics** *(milestone 2)* | `app/App` | Physics runs at a steady 120 Hz whatever the frame rate. The player is drawn blended between the last two steps, so movement stays smooth |
 | **Third-person camera** *(milestone 2)* | `game/OrbitCamera` | Orbits the player with smoothed, frame-rate-independent following; pitch and zoom are clamped |
 | Checkpoints and respawn *(milestone 2)* | `app/App` | Falling below the level returns you to the last start or normal platform you stood on |
+| **Moving platforms** *(milestone 2.5)* | `game/Level` | Blue platforms swing sideways across the path (`centre + axis × amplitude × sin(speed × t + phase)`). Each step, `Level` reports how far every platform moved, and the player is carried by the platform they stand on. Platforms are drawn blended between physics steps, like the player |
+| **Bounce pads** *(milestone 2.5)* | `app/App` | Landing on an orange pad launches the player at `bounceSpeed` (19 vs 11 for a jump, roughly 3× the height). The generator plans the platform after a pad for this bigger arc |
 
 Platform colours show their type: green = start, sand = normal, blue = moving, orange = bounce pad, purple = goal.
 
@@ -61,9 +63,10 @@ Options: `--seed N`, `--width W --height H`, `--no-vsync`, `--smoke-test FRAMES`
 
 ## Testing
 
-`sr_tests` (run with `ctest --output-on-failure`) has 19 tests and about 2,650 checks. They cover:
+`sr_tests` (run with `ctest --output-on-failure`) has 23 tests and about 2,700 checks. They cover:
 - AABB maths, the jump-reach formula, generator determinism, **every jump in 500 seeds being reachable**, no overlapping platforms, level structure, cube winding, the fly camera
 - *(milestone 2)* landing exactly on a platform, walls stopping movement, push-out from overlaps, the player settling on the ground, **jump height matching the formula**, short hops when jump is released early, coyote time, riding a moving platform, and the orbit camera's limits
+- *(milestone 2.5)* moving-platform movement matching the reported deltas, static platforms never moving, **the player staying on a generated moving platform for 5 seconds**, and a bounce reaching the predicted height
 The game logic (`sr_core`) contains no OpenGL, which is why it can be tested without a window.
 
 ## Project layout
@@ -73,7 +76,7 @@ src/
   app/    App (main loop) and main()
   core/   Window (GLFW + GLAD), Input, GL debug output
   gfx/    Shader, Mesh, Renderer
-  game/   (no OpenGL) LevelGenerator, Physics (JumpPhysics + collision), Player,
+  game/   (no OpenGL) LevelGenerator, Level (moving platforms), Physics (JumpPhysics + collision), Player,
           OrbitCamera, FlyCamera, Primitives, AABB
   util/   Resource path lookup
 shaders/  lit, sky (.vert/.frag)
@@ -83,11 +86,14 @@ external/ GLAD (generated for GL 4.5 core)
 
 ## Roadmap
 
-1. ~~Window, shaders, camera, sky, level generation~~ (done)
-2. **Player controller, collision, fixed timestep, physics tests** ← this milestone
-3. Moving platforms, bounce pads, crystals, portal
-4. Shadow mapping, procedural terrain and textures, Assimp models
-5. Instancing, frustum culling, HUD, irrKlang audio, polish
+| Milestone | Content | Status |
+|---|---|---|
+| 1 | Window, shaders, camera, sky, level generation | Done |
+| 2 | Player controller, collision, fixed timestep, physics tests | Done |
+| 2.5 | Moving platforms and bounce pads | **This milestone** |
+| 3 | Crystals, exit portal and winning a level | |
+| 4 | Shadow mapping, procedural terrain and textures, Assimp models | |
+| 5 | Instancing, frustum culling, HUD, irrKlang audio, polish | |
 
 ## Libraries
 

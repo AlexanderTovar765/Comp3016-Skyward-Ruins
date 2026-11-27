@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(SkywardRuins VERSION 0.2 LANGUAGES C CXX)
+project(SkywardRuins VERSION 0.25 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -53,6 +53,7 @@ target_include_directories(glad PUBLIC external/glad/include)
 add_library(sr_core STATIC
     src/game/Physics.cpp
     src/game/LevelGenerator.cpp
+    src/game/Level.cpp
     src/game/FlyCamera.cpp
     src/game/OrbitCamera.cpp
     src/game/Player.cpp

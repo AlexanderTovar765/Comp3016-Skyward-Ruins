@@ -5,6 +5,7 @@
 
 #include "game/AABB.h"
 #include "game/FlyCamera.h"
+#include "game/Level.h"
 #include "game/LevelGenerator.h"
 #include "game/OrbitCamera.h"
 #include "game/Physics.h"
@@ -327,6 +328,89 @@ TEST(orbit_camera_sits_behind_target_and_clamps) {
     cam.addInput(0.0f, 10.0f, 100.0f);     // extreme pitch and zoom are clamped
     CHECK(cam.pitch() <= OrbitCamera::kMaxPitch);
     CHECK(cam.distance() <= OrbitCamera::kMaxDistance);
+}
+
+// ---------------------------------------------------------------- Milestone 2.5: moving platforms, bounce pads
+
+// Finds the first moving platform in the first seed that has one.
+bool findMovingPlatform(const LevelGenerator& gen, LevelDesc& out, size_t& index) {
+    for (uint32_t seed = 1; seed < 200; ++seed) {
+        out = gen.generate(seed);
+        for (size_t i = 0; i < out.platforms.size(); ++i) {
+            if (out.platforms[i].type == PlatformType::Moving) {
+                index = i;
+                return true;
+            }
+        }
+    }
+    return false;
+}
+
+TEST(moving_platform_deltas_match_motion) {
+    const LevelGenerator gen{JumpPhysics{}};
+    LevelDesc desc;
+    size_t moving = 0;
+    CHECK(findMovingPlatform(gen, desc, moving));
+    Level level(desc);
+    const glm::vec3 before = level.colliders()[moving].centre();
+    level.update(0.05f);
+    const glm::vec3 after = level.colliders()[moving].centre();
+    CHECK(glm::length(after - before) > 0.0f);
+    CHECK(glm::length((after - before) - level.colliderDeltas()[moving]) < 1e-5f);
+}
+
+TEST(static_platforms_never_move) {
+    const LevelGenerator gen{JumpPhysics{}};
+    Level level(gen.generate(7));
+    for (int i = 0; i < 600; ++i) {
+        level.update(1.0f / 120.0f);
+    }
+    for (size_t i = 0; i < level.desc().platforms.size(); ++i) {
+        if (level.desc().platforms[i].type != PlatformType::Moving) {
+            CHECK(glm::length(level.colliders()[i].centre() - level.desc().platforms[i].centre) < 1e-5f);
+            CHECK(glm::length(level.colliderDeltas()[i]) == 0.0f);
+        }
+    }
+}
+
+TEST(player_stays_on_generated_moving_platform) {
+    const JumpPhysics phys;
+    const LevelGenerator gen{phys};
+    LevelDesc desc;
+    size_t moving = 0;
+    CHECK(findMovingPlatform(gen, desc, moving));
+    Level level(desc);
+    Player player(phys);
+    player.reset({desc.platforms[moving].centre.x, desc.platforms[moving].top(), desc.platforms[moving].centre.z});
+
+    // Stand still for 5 seconds while the platform swings back and forth.
+    int groundedOnIt = 0;
+    for (int i = 0; i < 600; ++i) {
+        level.update(1.0f / 120.0f);
+        player.update(1.0f / 120.0f, PlayerInput{}, level.colliders(), level.colliderDeltas());
+        groundedOnIt += (player.isGrounded() && player.groundIndex() == static_cast<int>(moving)) ? 1 : 0;
+    }
+    CHECK(groundedOnIt > 590); // carried the whole time, never slid off
+    CHECK(player.centre().y > desc.killHeight);
+}
+
+TEST(bounce_launch_reaches_bounce_apex) {
+    const JumpPhysics phys;
+    Player player(phys);
+    const std::vector<AABB> world = {AABB::fromCentre({0, -0.5f, 0}, {50, 0.5f, 50})};
+    const std::vector<glm::vec3> deltas(1, glm::vec3(0.0f));
+    player.reset({0, 0, 0});
+    for (int i = 0; i < 30; ++i) {
+        player.update(1.0f / 120.0f, PlayerInput{}, world, deltas);
+    }
+    player.launch(phys.bounceSpeed);
+    float maxFeet = 0.0f;
+    for (int i = 0; i < 400; ++i) {
+        player.update(1.0f / 120.0f, PlayerInput{}, world, deltas); // jump NOT held: a launch can't be cut short
+        maxFeet = std::max(maxFeet, player.feet().y);
+    }
+    CHECK_NEAR(maxFeet, phys.apexHeight(phys.bounceSpeed), 0.15f);
+    CHECK(maxFeet > phys.apexHeight(phys.jumpSpeed) * 2.0f);
 }
 
 } // This part of the code is for the namespace

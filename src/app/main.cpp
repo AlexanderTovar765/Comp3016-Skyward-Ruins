@@ -2,6 +2,7 @@
 // Milestone 1: window, shaders, fly camera, procedural sky and level generation.
 // Milestone 2: player controller, collision, fixed-timestep physics, third-person camera.
 // Milestone 2.5: moving platforms and bounce pads.
+// Milestone 3: crystals, exit portal and winning a level.
 //
 // Command line (all optional):
 //   --seed N            generate level seed N (default 1)
@@ -9,6 +10,7 @@
 //   --no-vsync          uncapped frame rate
 //   --smoke-test N      render N frames with scripted input, then exit
 //   --screenshot FILE   with --smoke-test: save the final frame as a .bmp
+//   --screen NAME       start on "title" (default), "instructions" or "game"
 
 #include "app/App.h"
 #include "util/Paths.h"
@@ -33,6 +35,8 @@ int main(int argc, char** argv) {
             options.vsync = false;
         } else if (arg == "--smoke-test" && hasValue) {
             options.smokeTestFrames = std::atoi(argv[++i]);
+        } else if (arg == "--screen" && hasValue) {
+            options.startScreen = argv[++i];
         } else if (arg == "--screenshot" && hasValue) {
             options.screenshotPath = argv[++i];
         } else {

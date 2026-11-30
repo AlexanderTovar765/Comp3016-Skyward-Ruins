@@ -1,0 +1,114 @@
+#include "app/Menus.h"
+#include "gfx/UiRenderer.h"
+
+#include <algorithm>
+#include <cmath>
+#include <string>
+
+namespace sr::menus {
+
+namespace {
+
+using Align = UiRenderer::Align;
+
+const glm::vec4 kWhite(1.0f, 1.0f, 1.0f, 1.0f);
+const glm::vec4 kSoft(0.85f, 0.90f, 1.0f, 0.9f);
+const glm::vec4 kAccent(0.35f, 0.95f, 1.0f, 1.0f); // crystal cyan
+const glm::vec4 kGold(1.0f, 0.82f, 0.35f, 1.0f);
+
+// Fades between 35% and 100% opacity so "press Enter" prompts catch the eye.
+glm::vec4 blink(const glm::vec4& c, float time) {
+    return {c.r, c.g, c.b, 0.35f + 0.65f * (0.5f + 0.5f * std::sin(time * 4.0f))};
+}
+
+} // namespace
+
+void drawTitle(UiRenderer& ui, float time) {
+    const glm::vec2 s = ui.screenSize();
+    // Layout was designed for 1280x720; shrink it on smaller or narrower windows so nothing is cut off.
+    const float k = std::min(s.y / 720.0f, s.x / 900.0f);
+    const float cx = s.x * 0.5f;
+
+    ui.rect(0.0f, 0.0f, s.x, s.y, glm::vec4(0.02f, 0.04f, 0.10f, 0.35f)); // darken the level behind
+
+    // The title bobs gently, like the floating platforms.
+    const float bob = 6.0f * k * std::sin(time * 1.5f);
+    ui.shadowedText("SKYWARD", cx, s.y * 0.66f + bob, 11.0f * k, kWhite, Align::Centre);
+    ui.shadowedText("RUINS", cx, s.y * 0.50f + bob, 11.0f * k, kAccent, Align::Centre);
+    ui.shadowedText("A PROCEDURAL 3D PLATFORMER", cx, s.y * 0.42f, 3.0f * k, kSoft, Align::Centre);
+
+    ui.shadowedText("PRESS ENTER TO START", cx, s.y * 0.24f, 4.0f * k, blink(kGold, time), Align::Centre);
+    ui.shadowedText("ESC TO QUIT", cx, s.y * 0.17f, 2.5f * k, kSoft, Align::Centre);
+
+    ui.text("COMP3016  -  C++ / OPENGL 4.5", 16.0f * k, 16.0f * k, 2.0f * k, glm::vec4(1.0f, 1.0f, 1.0f, 0.6f));
+}
+
+void drawInstructions(UiRenderer& ui, float time) {
+    const glm::vec2 s = ui.screenSize();
+    const float k = std::min(s.y / 720.0f, s.x / 1100.0f);
+    const float cx = s.x * 0.5f;
+
+    // Panel behind the text
+    const float panelW = 1000.0f * k, panelH = 640.0f * k;
+    const float left = cx - panelW * 0.5f, bottom = (s.y - panelH) * 0.5f;
+    ui.rect(0.0f, 0.0f, s.x, s.y, glm::vec4(0.02f, 0.04f, 0.10f, 0.35f));
+    ui.rect(left, bottom, panelW, panelH, glm::vec4(0.03f, 0.06f, 0.14f, 0.82f));
+    ui.rect(left, bottom + panelH - 4.0f * k, panelW, 4.0f * k, kAccent); // accent line along the top
+
+    float y = bottom + panelH - 70.0f * k;
+    ui.text("HOW TO PLAY", cx, y, 6.0f * k, kWhite, Align::Centre);
+
+    const float px = 2.5f * k;          // body text size
+    const float line = 30.0f * k;       // line spacing
+    const float x = left + 50.0f * k;
+
+    y -= 56.0f * k;
+    ui.text("GOAL", x, y, px, kGold);
+    y -= line;
+    ui.text("COLLECT EVERY CRYSTAL TO OPEN THE EXIT PORTAL,", x, y, px, kSoft);
+    y -= line;
+    ui.text("THEN JUMP INTO THE PORTAL ON THE PURPLE PLATFORM.", x, y, px, kSoft);
+    y -= line;
+    ui.text("FALLING SENDS YOU BACK TO THE LAST PLATFORM YOU STOOD ON.", x, y, px, kSoft);
+
+    y -= line * 1.5f;
+    ui.text("CONTROLS", x, y, px, kGold);
+    const char* controls[][2] = {
+        {"WASD / ARROWS", "MOVE"},
+        {"SPACE", "JUMP (HOLD FOR HIGHER)"},
+        {"MOUSE, Q / E", "TURN THE CAMERA"},
+        {"SCROLL", "ZOOM"},
+        {"R", "BACK TO THE START"},
+        {"N / B", "NEXT / PREVIOUS LEVEL"},
+        {"TAB", "FREE THE MOUSE"},
+        {"ESC", "BACK TO THE TITLE"},
+    };
+    for (const auto& c : controls) {
+        y -= line;
+        ui.text(c[0], x, y, px, kWhite);
+        ui.text(c[1], x + 250.0f * k, y, px, kSoft);
+    }
+
+    // Colour key for platform types, down the right-hand side.
+    struct Key { const char* label; glm::vec4 colour; };
+    const Key keys[] = {
+        {"START", {0.35f, 0.65f, 0.35f, 1.0f}},
+        {"PLATFORM", {0.80f, 0.72f, 0.58f, 1.0f}},
+        {"MOVING", {0.35f, 0.55f, 0.95f, 1.0f}},
+        {"BOUNCE PAD", {0.98f, 0.55f, 0.15f, 1.0f}},
+        {"GOAL", {0.65f, 0.45f, 0.95f, 1.0f}},
+        {"CRYSTAL", {0.35f, 0.95f, 1.0f, 1.0f}},
+    };
+    const float keyX = left + panelW - 270.0f * k;
+    float keyY = bottom + panelH - 200.0f * k - line * 3.5f;
+    ui.text("KEY", keyX, keyY + line, px, kGold);
+    for (const Key& key : keys) {
+        ui.rect(keyX, keyY - 2.0f * k, 22.0f * k, 22.0f * k, key.colour);
+        ui.text(key.label, keyX + 36.0f * k, keyY, px, kSoft);
+        keyY -= line;
+    }
+
+    ui.text("PRESS ENTER TO PLAY", cx, bottom + 34.0f * k, 4.0f * k, blink(kGold, time), Align::Centre);
+}
+
+} // namespace sr::menus

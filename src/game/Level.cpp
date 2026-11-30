@@ -1,11 +1,15 @@
 #include "game/Level.h"
 
+#include <algorithm>
 #include <cmath>
 #include <utility>
 
 namespace sr {
 
 Level::Level(LevelDesc desc) : m_desc(std::move(desc)) {
+    for (const glm::vec3& c : m_desc.crystals) {
+        m_crystals.push_back({c, false, 0.0f});
+    }
     const size_t n = m_desc.platforms.size();
     m_centres.resize(n);
     m_deltas.assign(n, glm::vec3(0.0f));
@@ -36,6 +40,34 @@ void Level::update(float dt) {
         m_centres[i] = next;
         m_colliders[i] = AABB::fromCentre(next, m_desc.platforms[i].halfExtents);
     }
+}
+
+int Level::collectNear(const glm::vec3& point, float radius) {
+    int count = 0;
+    for (Crystal& c : m_crystals) {
+        if (!c.collected && glm::length(c.position - point) <= radius) {
+            c.collected = true;
+            c.collectedAt = m_time;
+            ++count;
+        }
+    }
+    return count;
+}
+
+int Level::collectedCount() const {
+    return static_cast<int>(std::count_if(m_crystals.begin(), m_crystals.end(),
+                                          [](const Crystal& c) { return c.collected; }));
+}
+
+glm::vec3 Level::portalPosition() const {
+    const PlatformDesc& goal = m_desc.platforms.back();
+    return {goal.centre.x, goal.top() + 1.6f, goal.centre.z};
+}
+
+float Level::portalYaw() const {
+    const auto& platforms = m_desc.platforms;
+    const glm::vec3 d = platforms[platforms.size() - 2].centre - platforms.back().centre;
+    return std::atan2(d.x, d.z);
 }
 
 glm::vec3 Level::platformCentre(size_t index, float alpha) const {

@@ -11,6 +11,7 @@
 #include "game/Physics.h"
 #include "game/Player.h"
 #include "game/Primitives.h"
+#include "util/PixelFont.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
@@ -411,6 +412,95 @@ TEST(bounce_launch_reaches_bounce_apex) {
     }
     CHECK_NEAR(maxFeet, phys.apexHeight(phys.bounceSpeed), 0.15f);
     CHECK(maxFeet > phys.apexHeight(phys.jumpSpeed) * 2.0f);
+}
+
+// ---------------------------------------------------------------- Milestone 3: crystals, portal
+
+TEST(crystals_are_collected_once) {
+    LevelDesc desc;
+    desc.platforms.push_back({});
+    desc.crystals = {{0, 1, 0}, {10, 1, 0}};
+    Level level(desc);
+    CHECK(level.collectNear({0, 1.5f, 0}, 1.0f) == 1);
+    CHECK(level.collectNear({0, 1.5f, 0}, 1.0f) == 0); // already collected
+    CHECK(level.collectedCount() == 1);
+    CHECK(level.collectNear({10, 1, 0}, 1.0f) == 1);
+    CHECK(level.collectedCount() == 2);
+}
+
+TEST(portal_opens_only_when_every_crystal_is_collected) {
+    const LevelGenerator gen{JumpPhysics{}};
+    Level level(gen.generate(5));
+    CHECK(!level.portalOpen());
+    const auto crystals = level.crystals(); // copy: collecting changes the originals
+    for (size_t i = 0; i < crystals.size(); ++i) {
+        CHECK(!level.portalOpen());
+        level.collectNear(crystals[i].position, 0.01f);
+    }
+    CHECK(level.portalOpen());
+}
+
+TEST(portal_stands_on_the_goal_platform) {
+    const LevelGenerator gen{JumpPhysics{}};
+    for (uint32_t seed = 1; seed <= 50; ++seed) {
+        Level level(gen.generate(seed));
+        const PlatformDesc& goal = level.desc().platforms.back();
+        const glm::vec3 portal = level.portalPosition();
+        CHECK(goal.bounds().expanded({0, 0, 0}).contains({portal.x, goal.centre.y, portal.z}));
+        CHECK(portal.y > goal.top());
+    }
+}
+
+TEST(every_crystal_can_be_reached) {
+    // A crystal counts as reachable if it is close (sideways) to some platform and
+    // no higher above it than the player's centre can get during a jump + pickup radius.
+    const JumpPhysics phys;
+    const LevelGenerator gen{phys};
+    const float playerCentreHeight = 0.7f;   // Player half-height
+    const float pickupRadius = 1.1f;         // App::kCrystalPickupRadius
+    const float maxAbove = phys.apexHeight(phys.jumpSpeed) + playerCentreHeight + pickupRadius;
+    int unreachable = 0;
+    for (uint32_t seed = 1; seed <= 300; ++seed) {
+        const LevelDesc level = gen.generate(seed);
+        for (const glm::vec3& c : level.crystals) {
+            bool ok = false;
+            for (const PlatformDesc& p : level.platforms) {
+                const AABB point{c, c};
+                const float above = c.y - p.top();
+                if (p.type != PlatformType::Moving && horizontalGap(p.bounds(), point) <= 3.0f &&
+                    above >= 0.0f && above <= maxAbove) {
+                    ok = true;
+                    break;
+                }
+            }
+            unreachable += ok ? 0 : 1;
+        }
+    }
+    CHECK(unreachable == 0);
+}
+
+// ---------------------------------------------------------------- Menus: pixel font
+
+TEST(pixel_font_glyphs_are_well_formed) {
+    const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+/!?()<>'";
+    for (char c : chars) {
+        const char* const* rows = pixelfont::glyph(c);
+        CHECK(rows != nullptr);
+        if (!rows) continue;
+        int lit = 0;
+        for (int r = 0; r < pixelfont::kGlyphHeight; ++r) {
+            CHECK(std::string(rows[r]).size() == static_cast<size_t>(pixelfont::kGlyphWidth));
+            for (int x = 0; x < pixelfont::kGlyphWidth; ++x) {
+                CHECK(rows[r][x] == '#' || rows[r][x] == ' ');
+                lit += rows[r][x] == '#' ? 1 : 0;
+            }
+        }
+        CHECK(lit > 0); // every glyph draws something
+    }
+    CHECK(pixelfont::glyph('a') == pixelfont::glyph('A')); // lower case uses the capitals
+    CHECK(pixelfont::glyph(' ') == nullptr);
+    CHECK(pixelfont::textWidth("") == 0);
+    CHECK(pixelfont::textWidth("AB") == 2 * pixelfont::kAdvance - 1);
 }
 
 } // This part of the code is for the namespace

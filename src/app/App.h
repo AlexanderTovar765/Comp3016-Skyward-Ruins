@@ -6,6 +6,7 @@
 #include "game/OrbitCamera.h"
 #include "game/Player.h"
 #include "gfx/Renderer.h"
+#include "gfx/UiRenderer.h"
 
 #include <cstdint>
 #include <memory>
@@ -22,12 +23,17 @@ struct AppOptions {
     // This part of the code is for the automated smoke test: render N frames, optionally save a screenshot, exit.
     int smokeTestFrames = 0;
     std::string screenshotPath;
+    // Which screen to start on: "title" (default), "instructions" or "game".
+    // Smoke tests start in the game unless a screen is given.
+    std::string startScreen;
 };
 
 //This part of the code is for myself declaring Milestone 1: generate a level from a seed and lets you fly around it.
 // Milestone 2: adds the player (third-person camera, collision, fixed-timestep physics).
 // The fly camera stays as a debug view (F2).
 // Milestone 2.5: moving platforms (the player rides them) and bounce pads.
+// Milestone 3: crystals to collect, an exit portal that opens when all are collected, and winning.
+// Also: a title screen and an instructions screen before the game.
 class App {
 public:
     App(const AppOptions& options, const std::string& resourceRoot);
@@ -37,10 +43,13 @@ private:
     void generate(uint32_t seed);
     void respawn();
     void handleInput(float dt);
+    void handleMenuInput();
+    void enterScreen(int screen);
     void updateCamera(float dt);
     PlayerInput gatherPlayerInput();
     void fixedUpdate(float dt);
     RenderScene buildScene(float time, float alpha) const;
+    void addCrystalsAndPortal(RenderScene& scene) const;
     void updateTitle(float frameDt);
     void saveScreenshot(const std::string& path) const;
 
@@ -49,6 +58,11 @@ private:
     // This part of the code is for the declaration order matters: the window (GL context) must outlive every GL object.
     Window m_window;
     std::unique_ptr<Renderer> m_renderer;
+    std::unique_ptr<UiRenderer> m_ui;       // 2D text and panels for the menu screens
+
+    // Screens: title -> instructions -> game. Esc goes back one step.
+    enum Screen { TitleScreen = 0, InstructionsScreen = 1, GameScreen = 2 };
+    int m_screen = TitleScreen;
 
     JumpPhysics m_physics;
     LevelGenerator m_generator;
@@ -65,6 +79,11 @@ private:
     glm::vec3 m_checkpoint{0.0f};
     bool m_jumpQueued = false;
     int m_falls = 0;
+
+    // Level progress
+    enum class State { Playing, Won };
+    State m_state = State::Playing;
+    float m_elapsed = 0.0f;  // level timer; stops when the level is won
     int m_frame = 0;
 
     float m_titleTimer = 0.0f;

@@ -13,6 +13,7 @@ namespace sr {
 struct PlatformDraw {
     glm::mat4 model{1.0f};
     glm::vec4 color{1.0f};
+    glm::vec3 emissive{0.0f}; // light the object gives off itself (crystals, portal)
 };
 
 // This part of the code is for the description of one frame. The app fills it in; the renderer only draws it

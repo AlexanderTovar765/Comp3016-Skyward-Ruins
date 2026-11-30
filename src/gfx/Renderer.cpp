@@ -81,6 +81,7 @@ void Renderer::platformPass(const RenderScene& scene, const glm::mat4& viewProj,
     for (const PlatformDraw& p : scene.platforms) {
         m_lit.set("uModel", p.model);
         m_lit.set("uColor", p.color);
+        m_lit.set("uEmissive", p.emissive);
         m_cube->draw();
         ++m_drawCalls;
     }

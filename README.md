@@ -2,8 +2,14 @@
 
 A procedurally generated 3D platformer in C++17 and **OpenGL 4.5 (core profile)**, built for COMP3016 Immersive Game Technologies.
 
-**Current milestone (2.5 of 5): moving platforms and bounce pads.**
-A winding path of floating platforms is generated from a seed and drawn under a procedural sky. You control a small explorer (a red box for now) and run and jump along the path. Blue platforms swing from side to side and carry you with them; orange bounce pads launch you up to higher platforms. Falling off sends you back to the last platform you stood on. Crystals, the exit portal, shadows, models, sound and the HUD arrive in later milestones (see [Roadmap](#roadmap)).
+**Current milestone (3 of 5): crystals, the exit portal and winning a level.**
+A winding path of floating platforms is generated from a seed and drawn under a procedural sky. You control a small explorer (a red box for now) and run and jump along the path. Blue platforms swing from side to side and carry you with them; orange bounce pads launch you up to higher platforms. Falling off sends you back to the last platform you stood on. Collect every cyan crystal to open the exit portal on the purple platform, then step into it to complete the level; the window title shows your crystals, the portal state and your time. Shadows, models, sound and an on-screen HUD arrive in later milestones (see [Roadmap](#roadmap)).
+
+The game opens on a **title screen**, then an **instructions screen** (goal, controls and a colour key), then the game. Esc goes back a screen, and quits from the title.
+
+| Title | Instructions | Open portal |
+|---|---|---|
+| ![title](docs/title.png) | ![instructions](docs/instructions.png) | ![open portal](docs/portal.png) |
 
 ![screenshot](docs/screenshot.png)
 
@@ -16,12 +22,14 @@ A winding path of floating platforms is generated from a seed and drawn under a 
 | Orbit camera | Mouse, Q / E (or right stick) |
 | Zoom | Scroll wheel |
 | Free / capture the mouse | Tab |
+| Back to the title screen | Esc (Esc again on the title quits) |
+| Continue on a menu | Enter or Space (or Start / A) |
 | Back to the start | R |
-| Next / previous seed | N / B |
+| Next / previous seed | N / B (Enter after completing a level) |
 | Free-fly debug camera | F2 (then WASD to fly, E / Q up / down, Shift faster) |
 | Wireframe | F1 |
 | Screenshot (.bmp) | F12 |
-| Quit | Esc |
+| Quit | Esc on the title screen |
 
 ## What's in the project so far
 
@@ -42,13 +50,19 @@ A winding path of floating platforms is generated from a seed and drawn under a 
 | Checkpoints and respawn *(milestone 2)* | `app/App` | Falling below the level returns you to the last start or normal platform you stood on |
 | **Moving platforms** *(milestone 2.5)* | `game/Level` | Blue platforms swing sideways across the path (`centre + axis × amplitude × sin(speed × t + phase)`). Each step, `Level` reports how far every platform moved, and the player is carried by the platform they stand on. Platforms are drawn blended between physics steps, like the player |
 | **Bounce pads** *(milestone 2.5)* | `app/App` | Landing on an orange pad launches the player at `bounceSpeed` (19 vs 11 for a jump, roughly 3× the height). The generator plans the platform after a pad for this bigger arc |
+| **Crystals** *(milestone 3)* | `game/Level`, `app/App` | The generator places crystals on platforms and floating over gaps, at heights a jump passes through (at least 6 per level). `Level` tracks which are collected; touching one (within 1.1 units of the player's centre) collects it. They bob, spin and glow, and pop when collected |
+| **Exit portal and winning** *(milestone 3)* | `game/Level`, `app/App` | A ring above the goal platform, turned to face the path. It stays grey and locked until every crystal is collected, then glows purple and spins faster. Entering it completes the level, stops the timer and offers the next seed |
+| **Title and instructions screens** *(milestone 3)* | `app/Menus`, `gfx/UiRenderer` | Drawn over the level, which slowly turns in the background. Layouts scale with the window size |
+| **Pixel font** *(milestone 3)* | `util/PixelFont` | A hand-drawn 5×7 font (A–Z, 0–9, punctuation) stored as readable `'#'` rows, so text needs no font library |
+| **Batched 2D drawing** *(milestone 3)* | `gfx/UiRenderer` | Every rectangle and font pixel in a frame goes into one vertex buffer and is drawn with **one draw call** (the instructions screen has thousands of quads) |
+| Glow (emissive light) *(milestone 3)* | `shaders/lit.frag` | `uEmissive` adds light an object gives off itself, so crystals and the open portal stand out even in shade |
 
 Platform colours show their type: green = start, sand = normal, blue = moving, orange = bounce pad, purple = goal.
 
 ## Building (Visual Studio 2022)
 
 1. **File → Open → Folder…** and choose this folder.
-2. Visual Studio configures CMake automatically. The first time, **GLFW and GLM are downloaded** from their official GitHub repositories.
+2. Visual Studio configures CMake automatically. The first time, **GLFW is downloaded** as a zip from its official GitHub release; Git does not need to be installed. GLM is bundled in `external/glm`.
 3. Choose **SkywardRuins.exe** as the startup item and press **F5**. The shaders are copied next to the executable on every build.
 
 Command line:
@@ -59,29 +73,30 @@ cmake --build build --config Release
 ./build/SkywardRuins --seed 7
 ```
 
-Options: `--seed N`, `--width W --height H`, `--no-vsync`, `--smoke-test FRAMES`, `--screenshot FILE.bmp`.
+Options: `--seed N`, `--width W --height H`, `--no-vsync`, `--screen title|instructions|game`, `--smoke-test FRAMES`, `--screenshot FILE.bmp`.
 
 ## Testing
 
-`sr_tests` (run with `ctest --output-on-failure`) has 23 tests and about 2,700 checks. They cover:
+`sr_tests` (run with `ctest --output-on-failure`) has 28 tests and about 5,000 checks. They cover:
 - AABB maths, the jump-reach formula, generator determinism, **every jump in 500 seeds being reachable**, no overlapping platforms, level structure, cube winding, the fly camera
 - *(milestone 2)* landing exactly on a platform, walls stopping movement, push-out from overlaps, the player settling on the ground, **jump height matching the formula**, short hops when jump is released early, coyote time, riding a moving platform, and the orbit camera's limits
 - *(milestone 2.5)* moving-platform movement matching the reported deltas, static platforms never moving, **the player staying on a generated moving platform for 5 seconds**, and a bounce reaching the predicted height
+- *(milestone 3)* crystals collected only once, **the portal opening only after the last crystal**, the portal standing on the goal platform, and **every crystal in 300 seeds being reachable**; every pixel-font glyph being well formed
 The game logic (`sr_core`) contains no OpenGL, which is why it can be tested without a window.
 
 ## Project layout
 
 ```
 src/
-  app/    App (main loop) and main()
+  app/    App (main loop, screens), Menus (title + instructions) and main()
   core/   Window (GLFW + GLAD), Input, GL debug output
-  gfx/    Shader, Mesh, Renderer
-  game/   (no OpenGL) LevelGenerator, Level (moving platforms), Physics (JumpPhysics + collision), Player,
+  gfx/    Shader, Mesh, Renderer, UiRenderer
+  game/   (no OpenGL) LevelGenerator, Level (moving platforms, crystals, portal), Physics (JumpPhysics + collision), Player,
           OrbitCamera, FlyCamera, Primitives, AABB
-  util/   Resource path lookup
-shaders/  lit, sky (.vert/.frag)
+  util/   Resource path lookup, PixelFont
+shaders/  lit, sky, ui (.vert/.frag)
 tests/    Unit tests
-external/ GLAD (generated for GL 4.5 core)
+external/ GLAD (generated for GL 4.5 core), GLM (bundled headers)
 ```
 
 ## Roadmap
@@ -90,8 +105,8 @@ external/ GLAD (generated for GL 4.5 core)
 |---|---|---|
 | 1 | Window, shaders, camera, sky, level generation | Done |
 | 2 | Player controller, collision, fixed timestep, physics tests | Done |
-| 2.5 | Moving platforms and bounce pads | **This milestone** |
-| 3 | Crystals, exit portal and winning a level | |
+| 2.5 | Moving platforms and bounce pads | Done |
+| 3 | Crystals, exit portal and winning a level | **This milestone** |
 | 4 | Shadow mapping, procedural terrain and textures, Assimp models | |
 | 5 | Instancing, frustum culling, HUD, irrKlang audio, polish | |
 
@@ -101,7 +116,7 @@ external/ GLAD (generated for GL 4.5 core)
 |---|---|
 | GLFW 3.3+ | Window, context, input |
 | GLAD (GL 4.5 core) | OpenGL function loading (`external/glad`) |
-| GLM | Vector and matrix maths |
+| GLM 1.0.1 | Vector and matrix maths (header-only, bundled in `external/glm`, MIT licence) |
 
 ## AI use
 

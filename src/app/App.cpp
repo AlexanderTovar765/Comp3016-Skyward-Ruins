@@ -1,4 +1,5 @@
 #include "app/App.h"
+#include "app/Menus.h"
 
 #include <GLFW/glfw3.h>
 #include <glad/glad.h>
@@ -18,6 +19,8 @@ constexpr float kMouseSensitivity = 0.0025f; // This part of the code is for the
 constexpr float kFlySpeed = 12.0f;           // This part of the code is for the units per second (x4 with Shift)
 constexpr double kFixedStep = 1.0 / 120.0;   // physics runs at a fixed 120 Hz, whatever the frame rate
 const glm::vec3 kCameraTargetOffset(0.0f, 0.6f, 0.0f); // orbit around the player's chest, not their feet
+constexpr float kCrystalPickupRadius = 1.1f;  // distance from the player's centre that collects a crystal
+constexpr float kPortalRadius = 1.4f;         // distance from the portal's centre that counts as entering it
 
 glm::vec4 platformColour(const PlatformDesc& p, size_t index) {
     switch (p.type) {
@@ -41,16 +44,48 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
       m_camera({0.0f, 9.0f, 16.0f}, 0.0f, -0.4f),
       m_player(m_physics) {
     m_renderer = std::make_unique<Renderer>(resourceRoot + "shaders/");
-    m_window.setMouseCaptured(m_options.smokeTestFrames == 0);
+    m_ui = std::make_unique<UiRenderer>(resourceRoot + "shaders/");
     generate(m_options.seed);
+
+    // Start on the title screen, unless told otherwise (automated tests go straight to the game).
+    const std::string& start = m_options.startScreen;
+    if (start == "game" || (start.empty() && m_options.smokeTestFrames > 0)) {
+        enterScreen(GameScreen);
+    } else if (start == "instructions") {
+        enterScreen(InstructionsScreen);
+    } else {
+        enterScreen(TitleScreen);
+    }
 
     std::printf(
         "\nControls\n"
         "  WASD / arrows    move             Space  jump (hold for higher)\n"
         "  Mouse / Q E      orbit camera     Scroll zoom           Tab  free / capture the mouse\n"
-        "  R                back to start    N / B  next / previous seed\n"
+        "  R                back to start    N / B  next / previous seed (Enter after winning)\n"
+        "  Goal: collect every crystal, then enter the portal on the purple platform\n"
         "  F2               free-fly camera (WASD fly, E / Q up / down, Shift faster)\n"
-        "  F1               wireframe        F12    screenshot     Esc  quit\n\n");
+        "  F1               wireframe        F12    screenshot     Esc  back to the title screen\n\n");
+}
+
+void App::enterScreen(int screen) {
+    m_screen = screen;
+    // The mouse is free on menus and captured for playing (never captured in automated tests).
+    m_window.setMouseCaptured(screen == GameScreen && m_options.smokeTestFrames == 0);
+}
+
+void App::handleMenuInput() {
+    const Input& in = m_window.input();
+    const bool next = in.wasPressed(GLFW_KEY_ENTER) || in.wasPressed(GLFW_KEY_KP_ENTER) ||
+                      in.wasPressed(GLFW_KEY_SPACE) || in.gamepad().startPressed || in.gamepad().jumpPressed;
+    const bool back = in.wasPressed(GLFW_KEY_ESCAPE) || in.wasPressed(GLFW_KEY_BACKSPACE);
+
+    if (m_screen == TitleScreen) {
+        if (next) enterScreen(InstructionsScreen);
+        else if (back) m_window.requestClose(); // Esc on the title screen quits
+    } else if (m_screen == InstructionsScreen) {
+        if (next) enterScreen(GameScreen);
+        else if (back) enterScreen(TitleScreen);
+    }
 }
 
 void App::generate(uint32_t seed) {
@@ -63,6 +98,8 @@ void App::generate(uint32_t seed) {
 
     m_checkpoint = m_level.spawn;
     m_falls = 0;
+    m_elapsed = 0.0f;
+    m_state = State::Playing;
     respawn();
     m_orbit.setYaw(0.0f);
     m_orbit.snapTo(m_player.centre() + kCameraTargetOffset);
@@ -76,9 +113,18 @@ void App::respawn() {
 void App::handleInput(float dt) {
     const Input& in = m_window.input();
 
-    if (in.wasPressed(GLFW_KEY_ESCAPE)) m_window.requestClose();
+    if (m_screen != GameScreen) {
+        handleMenuInput();
+        return; // menus use the keys; nothing in the game reacts this frame
+    }
+    if (in.wasPressed(GLFW_KEY_ESCAPE)) {
+        enterScreen(TitleScreen); // the level keeps its progress, like a pause
+        return;
+    }
     if (in.wasPressed(GLFW_KEY_TAB)) m_window.setMouseCaptured(!m_window.mouseCaptured());
-    if (in.wasPressed(GLFW_KEY_N)) generate(m_options.seed + 1);
+    if (in.wasPressed(GLFW_KEY_N) || (m_state == State::Won && in.wasPressed(GLFW_KEY_ENTER))) {
+        generate(m_options.seed + 1);
+    }
     if (in.wasPressed(GLFW_KEY_B) && m_options.seed > 1) generate(m_options.seed - 1);
     if (in.wasPressed(GLFW_KEY_F1)) m_wireframe = !m_wireframe;
     if (in.wasPressed(GLFW_KEY_F2)) m_freeCamera = !m_freeCamera;
@@ -122,6 +168,12 @@ void App::handleInput(float dt) {
 
 void App::updateCamera(float dt) {
     const Input& in = m_window.input();
+    if (m_screen != GameScreen) {
+        // Behind the menus, the camera slowly circles the player as a backdrop.
+        m_orbit.addInput(0.12f * dt, 0.0f, 0.0f);
+        m_orbit.follow(m_player.centre() + kCameraTargetOffset, dt);
+        return;
+    }
     if (!m_freeCamera) {
         if (m_window.mouseCaptured()) {
             const glm::vec2 md = in.mouseDelta();
@@ -168,6 +220,10 @@ PlayerInput App::gatherPlayerInput() {
 void App::fixedUpdate(float dt) {
     m_world->update(dt); // move platforms first, so the player can ride them this step
     m_prevPlayerCentre = m_player.centre();
+    if (m_state == State::Won || m_screen != GameScreen) {
+        return; // platforms keep moving; the player waits (level won, or a menu is open)
+    }
+    m_elapsed += dt;
     const PlayerInput input = gatherPlayerInput();
     m_jumpQueued = false;
     const PlayerEvents events = m_player.update(dt, input, m_world->colliders(), m_world->colliderDeltas());
@@ -185,6 +241,21 @@ void App::fixedUpdate(float dt) {
         if (p.type == PlatformType::Start || p.type == PlatformType::Normal) {
             m_checkpoint = glm::vec3(p.centre.x, p.top(), p.centre.z);
         }
+    }
+
+    // Crystals: collected by touching them.
+    const int before = m_world->collectedCount();
+    if (m_world->collectNear(m_player.centre(), kCrystalPickupRadius) > 0) {
+        std::printf("Crystal %d / %d\n", m_world->collectedCount(), m_world->totalCrystals());
+        if (m_world->portalOpen() && before < m_world->totalCrystals()) {
+            std::printf("All crystals collected - the portal is open!\n");
+        }
+    }
+
+    // Portal: entering it wins the level, but only once it is open.
+    if (m_world->portalOpen() && glm::length(m_player.centre() - m_world->portalPosition()) < kPortalRadius) {
+        m_state = State::Won;
+        std::printf("Level complete in %.1f s with %d falls. Press Enter or N for the next level.\n", m_elapsed, m_falls);
     }
 
     // Fell off the level: back to the checkpoint.
@@ -221,7 +292,59 @@ RenderScene App::buildScene(float time, float alpha) const {
     const glm::vec3 visorSize(0.22f, 0.10f, 0.04f);
     const glm::mat4 visor = glm::translate(body, glm::vec3(0.0f, 0.38f, m_player.halfExtents().z + visorSize.z));
     s.platforms.push_back({glm::scale(visor, visorSize), {0.05f, 0.08f, 0.12f, 1.0f}});
+
+    addCrystalsAndPortal(s);
     return s;
+}
+
+void App::addCrystalsAndPortal(RenderScene& s) const {
+    // Until the real models arrive (milestone 4), crystals and the portal are built from cubes.
+    const float t = m_world->time();
+
+    // Crystals: a cube stood on its corner makes a diamond. They bob and spin; a collected
+    // crystal swells and shrinks away over 0.3 s instead of vanishing instantly.
+    const glm::vec4 crystalColour(0.30f, 0.90f, 1.00f, 1.0f);
+    const glm::vec3 crystalGlow(0.12f, 0.45f, 0.60f);
+    const auto& crystals = m_world->crystals();
+    for (size_t i = 0; i < crystals.size(); ++i) {
+        const Level::Crystal& c = crystals[i];
+        float scale = 0.28f;
+        if (c.collected) {
+            const float age = t - c.collectedAt;
+            if (age > 0.3f) continue;
+            scale *= (1.0f + age * 4.0f) * (1.0f - age / 0.3f);
+        }
+        const float phase = static_cast<float>(i);
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), c.position + glm::vec3(0.0f, 0.15f * std::sin(t * 2.0f + phase), 0.0f));
+        m = glm::rotate(m, t * 1.5f + phase, glm::vec3(0.0f, 1.0f, 0.0f));
+        m = glm::rotate(m, glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
+        m = glm::rotate(m, glm::radians(35.26f), glm::vec3(1.0f, 0.0f, 0.0f));
+        s.platforms.push_back({glm::scale(m, glm::vec3(scale)), crystalColour, crystalGlow});
+    }
+
+    // Portal: a ring of 16 blocks facing the path. Grey and slow while locked;
+    // purple, glowing and spinning faster once every crystal is collected.
+    const bool open = m_world->portalOpen();
+    glm::mat4 base = glm::translate(glm::mat4(1.0f), m_world->portalPosition());
+    base = glm::rotate(base, m_world->portalYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
+    base = glm::rotate(base, t * (open ? 1.5f : 0.3f), glm::vec3(0.0f, 0.0f, 1.0f));
+    const float pulse = 0.8f + 0.2f * std::sin(t * 4.0f);
+    constexpr int kBlocks = 16;
+    constexpr float kRadius = 1.3f;
+    for (int k = 0; k < kBlocks; ++k) {
+        const float a = 6.2831853f * static_cast<float>(k) / kBlocks;
+        glm::mat4 m = glm::translate(base, glm::vec3(kRadius * std::cos(a), kRadius * std::sin(a), 0.0f));
+        m = glm::rotate(m, a, glm::vec3(0.0f, 0.0f, 1.0f));
+        const bool light = (k / 2) % 2 == 0; // alternating pairs, so the spin is visible
+        const glm::vec4 colour = open ? (light ? glm::vec4(0.75f, 0.60f, 1.00f, 1.0f) : glm::vec4(0.40f, 0.30f, 0.60f, 1.0f))
+                                      : (light ? glm::vec4(0.45f, 0.43f, 0.48f, 1.0f) : glm::vec4(0.30f, 0.29f, 0.33f, 1.0f));
+        const glm::vec3 glow = open ? glm::vec3(0.20f, 0.08f, 0.40f) * pulse : glm::vec3(0.0f);
+        s.platforms.push_back({glm::scale(m, glm::vec3(0.16f, 0.22f, 0.12f)), colour, glow});
+    }
+    // The portal's centre: dark red while locked, glowing purple when open.
+    const glm::vec4 coreColour = open ? glm::vec4(0.25f, 0.12f, 0.50f, 1.0f) : glm::vec4(0.15f, 0.05f, 0.05f, 1.0f);
+    const glm::vec3 coreGlow = open ? glm::vec3(0.30f, 0.12f, 0.60f) * pulse : glm::vec3(0.12f, 0.02f, 0.02f);
+    s.platforms.push_back({glm::scale(base, glm::vec3(1.0f, 1.0f, 0.03f)), coreColour, coreGlow});
 }
 
 void App::updateTitle(float frameDt) {
@@ -230,10 +353,12 @@ void App::updateTitle(float frameDt) {
     if (m_titleTimer < 0.5f) {
         return;
     }
-    char buf[200];
-    std::snprintf(buf, sizeof(buf), "Skyward Ruins | seed %u | %zu platforms | falls %d | %.0f fps | %d draw calls%s",
-                  m_options.seed, m_level.platforms.size(), m_falls, m_titleFrames / m_titleTimer,
-                  m_renderer->drawCalls(), m_freeCamera ? " | FREE CAMERA" : "");
+    char buf[256];
+    std::snprintf(buf, sizeof(buf), "Skyward Ruins | seed %u | crystals %d/%d | %s | time %.1f s | falls %d | %.0f fps%s",
+                  m_options.seed, m_world->collectedCount(), m_world->totalCrystals(),
+                  m_state == State::Won ? "LEVEL COMPLETE - press Enter for the next level"
+                                        : (m_world->portalOpen() ? "portal OPEN" : "portal locked"),
+                  m_elapsed, m_falls, m_titleFrames / m_titleTimer, m_freeCamera ? " | FREE CAMERA" : "");
     m_window.setTitle(buf);
     m_titleTimer = 0.0f;
     m_titleFrames = 0;
@@ -298,6 +423,15 @@ int App::run() {
         const glm::ivec2 fb = m_window.framebufferSize();
         if (fb.x > 0 && fb.y > 0) { // This part of the code is for the skip rendering while minimised
             m_renderer->render(buildScene(static_cast<float>(now), alpha), fb, m_wireframe);
+            if (m_screen != GameScreen) {
+                m_ui->begin(fb);
+                if (m_screen == TitleScreen) {
+                    menus::drawTitle(*m_ui, static_cast<float>(now));
+                } else {
+                    menus::drawInstructions(*m_ui, static_cast<float>(now));
+                }
+                m_ui->end();
+            }
         }
 
         const bool lastSmokeFrame = m_options.smokeTestFrames > 0 && m_frame + 1 >= m_options.smokeTestFrames;
@@ -313,7 +447,8 @@ int App::run() {
         updateTitle(dt);
         ++m_frame;
         if (lastSmokeFrame) {
-            std::printf("Smoke test finished: %d frames, %d falls\n", m_frame, m_falls);
+            std::printf("Smoke test finished: %d frames, %d falls, %d/%d crystals\n", m_frame, m_falls,
+                        m_world->collectedCount(), m_world->totalCrystals());
             break;
         }
     }

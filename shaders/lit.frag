@@ -11,6 +11,7 @@ in VS_OUT {
 out vec4 FragColor;
 
 uniform vec4  uColor;
+uniform vec3  uEmissive;      // self-lit glow (crystals, portal); unaffected by the sun
 uniform vec3  uCameraPos;
 uniform vec3  uSunDir;        // direction TOWARDS the sun (normalised)
 uniform vec3  uSunColor;
@@ -38,6 +39,8 @@ void main() {
 
     // Hemisphere ambient: sky colour from above, ground bounce from below.
     color += albedo * mix(uGroundAmbient, uSkyAmbient, n.y * 0.5 + 0.5);
+
+    color += uEmissive;
 
     // Exponential-squared fog towards the horizon colour.
     float dist = length(uCameraPos - fs.worldPos);

@@ -11,11 +11,14 @@
 #include "game/Physics.h"
 #include "game/Player.h"
 #include "game/Primitives.h"
+#include "util/Noise.h"
 #include "util/PixelFont.h"
+#include "util/ProceduralTextures.h"
 
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
+#include <algorithm>
 #include <cstdio>
 #include <functional>
 #include <string>
@@ -501,6 +504,74 @@ TEST(pixel_font_glyphs_are_well_formed) {
     CHECK(pixelfont::glyph(' ') == nullptr);
     CHECK(pixelfont::textWidth("") == 0);
     CHECK(pixelfont::textWidth("AB") == 2 * pixelfont::kAdvance - 1);
+}
+
+// ---------------------------------------------------------------- Milestone 4: noise, terrain, textures
+
+TEST(noise_is_deterministic_bounded_and_smooth) {
+    const PerlinNoise a(7), b(7), c(8);
+    float maxStep = 0.0f;
+    bool differs = false;
+    for (int i = 0; i < 2000; ++i) {
+        const float x = i * 0.037f - 20.0f;
+        const float y = i * 0.051f + 3.0f;
+        const float v = a.noise(x, y);
+        CHECK(v >= -1.0f && v <= 1.0f);
+        CHECK(v == b.noise(x, y));
+        differs = differs || v != c.noise(x, y);
+        maxStep = std::max(maxStep, std::abs(a.noise(x + 0.001f, y) - v));
+    }
+    CHECK(differs);
+    CHECK(maxStep < 0.01f); // continuous: tiny input change => tiny output change
+}
+
+TEST(terrain_mesh_has_expected_topology) {
+    const PerlinNoise noise(3);
+    const MeshData m = primitives::terrain(noise, 16, 100.0f, 10.0f);
+    CHECK(m.vertices.size() == 17u * 17u);
+    CHECK(m.indices.size() == 16u * 16u * 6u);
+    bool unitNormals = true;
+    for (const Vertex& v : m.vertices) {
+        unitNormals = unitNormals && std::abs(glm::length(v.normal) - 1.0f) < 1e-3f;
+    }
+    CHECK(unitNormals);
+}
+
+TEST(procedural_textures_tile_seamlessly) {
+    const ImageRGBA img = makeDetailTexture(64, 5);
+    CHECK(img.pixels.size() == 64u * 64u * 4u);
+    // Left and right columns should be close (they meet when the texture repeats).
+    int maxDiff = 0;
+    for (int y = 0; y < 64; ++y) {
+        const int l = img.pixels[(y * 64 + 0) * 4];
+        const int r = img.pixels[(y * 64 + 63) * 4];
+        maxDiff = std::max(maxDiff, std::abs(l - r));
+    }
+    CHECK(maxDiff < 40);
+}
+
+TEST(plane_faces_up_with_counter_clockwise_triangles) {
+    const MeshData m = primitives::plane(10.0f, 4);
+    CHECK(m.vertices.size() == 25u);
+    CHECK(m.indices.size() == 4u * 4u * 6u);
+    for (size_t i = 0; i < m.indices.size(); i += 3) {
+        const glm::vec3 a = m.vertices[m.indices[i]].position;
+        const glm::vec3 b = m.vertices[m.indices[i + 1]].position;
+        const glm::vec3 c = m.vertices[m.indices[i + 2]].position;
+        CHECK(glm::cross(b - a, c - a).y > 0.0f); // seen from above, so back-face culling keeps it
+    }
+}
+
+TEST(stone_texture_has_visible_block_pattern) {
+    const ImageRGBA img = makeStoneTexture(128, 11);
+    CHECK(img.width == 128 && img.height == 128);
+    int darkest = 255, brightest = 0;
+    for (size_t i = 0; i < img.pixels.size(); i += 4) {
+        darkest = std::min(darkest, static_cast<int>(img.pixels[i]));
+        brightest = std::max(brightest, static_cast<int>(img.pixels[i]));
+        CHECK(img.pixels[i + 3] == 255); // fully opaque
+    }
+    CHECK(brightest - darkest > 60); // mortar lines are clearly darker than the stones
 }
 
 } // This part of the code is for the namespace

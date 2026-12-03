@@ -1,8 +1,12 @@
 #pragma once
 #include "gfx/Mesh.h"
+#include "gfx/Model.h"
 #include "gfx/Shader.h"
+#include "gfx/ShadowMap.h"
+#include "gfx/Texture.h"
 
 #include <glm/glm.hpp>
+#include <cstdint>
 #include <memory>
 #include <string>
 #include <vector>
@@ -16,6 +20,27 @@ struct PlatformDraw {
     glm::vec3 emissive{0.0f}; // light the object gives off itself (crystals, portal)
 };
 
+// A loaded model to draw, e.g. the robot, a crystal or the portal.
+struct ModelInstance {
+    const Model* model = nullptr;
+    glm::mat4 transform{1.0f};
+    glm::vec3 tint{1.0f};          // multiplies the model's own colours
+    glm::vec3 extraEmissive{0.0f}; // extra glow on top of the model's own
+};
+
+struct PointLight {
+    glm::vec3 position{0.0f};
+    glm::vec3 color{1.0f};
+    float radius = 6.0f; // no light beyond this distance
+};
+
+// Feature switches (F3 and F4 in the game), handy for showing what each one adds.
+struct RenderSettings {
+    bool wireframe = false;
+    bool shadows = true;
+    bool landingMarker = true;
+};
+
 // This part of the code is for the description of one frame. The app fills it in; the renderer only draws it
 // and knows nothing about game rules.
 struct RenderScene {
@@ -23,6 +48,10 @@ struct RenderScene {
     glm::mat4 projection{1.0f};
     glm::vec3 cameraPos{0.0f};
     std::vector<PlatformDraw> platforms;
+    std::vector<ModelInstance> models;
+    std::vector<PointLight> lights;  // the shader uses at most 8
+    glm::vec3 shadowFocus{0.0f};     // centre of the shadowed area (the player)
+    glm::vec3 playerFeet{0.0f};      // for the landing marker
     float time = 0.0f;
 };
 
@@ -33,17 +62,35 @@ public:
     Renderer(const Renderer&) = delete;
     Renderer& operator=(const Renderer&) = delete;
 
-    void render(const RenderScene& scene, glm::ivec2 framebufferSize, bool wireframe);
+    void render(const RenderScene& scene, glm::ivec2 framebufferSize, const RenderSettings& settings);
+
+    // Builds the procedural terrain and water far below the level, centred under the path.
+    void setTerrain(uint32_t seed, const glm::vec3& centre);
 
     int drawCalls() const { return m_drawCalls; }
 
 private:
     void skyPass(const RenderScene& scene, const glm::mat4& viewProj);
     void platformPass(const RenderScene& scene, const glm::mat4& viewProj, bool wireframe);
+    void updateLightMatrix(const glm::vec3& focus);
+    void shadowPass(const RenderScene& scene);
+    void setFrameUniforms(const RenderScene& scene, const glm::mat4& viewProj, const RenderSettings& settings);
+    void terrainPass();
+    void drawModels(const Shader& shader, const RenderScene& scene, bool depthOnly);
 
     Shader m_lit;
     Shader m_sky;
+    Shader m_depth;                          // shadow pass
     std::unique_ptr<Mesh> m_cube;
+    std::unique_ptr<Mesh> m_terrain;         // rebuilt for each level
+    std::unique_ptr<Mesh> m_water;
+    std::unique_ptr<Texture2D> m_stoneTex;   // generated in code
+    std::unique_ptr<Texture2D> m_detailTex;
+    std::unique_ptr<ShadowMap> m_shadowMap;
+    glm::mat4 m_terrainModel{1.0f};
+    glm::mat4 m_waterModel{1.0f};
+    glm::mat4 m_lightViewProj{1.0f};
+    bool m_shadowsOn = true; // remembered for passes after the terrain switches shadows off
     GLuint m_emptyVao = 0; // This part of the code is for the the sky's full-screen triangle needs a VAO but no buffers
     int m_drawCalls = 0;
 };

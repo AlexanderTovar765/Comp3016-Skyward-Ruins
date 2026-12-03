@@ -34,6 +34,7 @@ struct AppOptions {
 // Milestone 2.5: moving platforms (the player rides them) and bounce pads.
 // Milestone 3: crystals to collect, an exit portal that opens when all are collected, and winning.
 // Also: a title screen and an instructions screen before the game.
+// Milestone 4: shadows, terrain and textures, and Assimp models for the robot, crystals and portal.
 class App {
 public:
     App(const AppOptions& options, const std::string& resourceRoot);
@@ -59,6 +60,9 @@ private:
     Window m_window;
     std::unique_ptr<Renderer> m_renderer;
     std::unique_ptr<UiRenderer> m_ui;       // 2D text and panels for the menu screens
+    std::unique_ptr<Model> m_robotModel;    // loaded with Assimp from assets/models
+    std::unique_ptr<Model> m_crystalModel;
+    std::unique_ptr<Model> m_portalModel;
 
     // Screens: title -> instructions -> game. Esc goes back one step.
     enum Screen { TitleScreen = 0, InstructionsScreen = 1, GameScreen = 2 };
@@ -71,6 +75,8 @@ private:
     OrbitCamera m_orbit;     // third-person camera that follows the player
     bool m_freeCamera = false;
     bool m_wireframe = false;
+    bool m_shadows = true;        // F3
+    bool m_landingMarker = true;  // F4
 
     // Player and physics
     Player m_player;

@@ -5,3 +5,10 @@ CMakeSettings.json
 CMakeUserPresets.json
 *.bmp
 __pycache__/
+
+# Downloaded dependencies (Assimp)
+.deps/
+# Visual Studio caches that can end up outside .vs/
+*.opendb
+*.wsuo
+v17/

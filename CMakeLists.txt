@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(SkywardRuins VERSION 0.3 LANGUAGES C CXX)
+project(SkywardRuins VERSION 0.4 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -9,7 +9,7 @@ if(NOT CMAKE_BUILD_TYPE AND NOT CMAKE_CONFIGURATION_TYPES)
     set(CMAKE_BUILD_TYPE Release CACHE STRING "" FORCE)
 endif()
 
-option(SR_FORCE_FETCH "Always download GLFW instead of using an installed copy" OFF)
+option(SR_FORCE_FETCH "Always download GLFW and Assimp instead of using installed copies" OFF)
 option(SR_BUILD_TESTS "Build the unit tests" ON)
 
 include(FetchContent)
@@ -21,6 +21,7 @@ include(FetchContent)
 # -----------------------------------------------------------------------------
 if(NOT SR_FORCE_FETCH)
     find_package(glfw3 3.3 QUIET)
+    find_package(assimp QUIET)
 endif()
 
 if(NOT TARGET glfw)
@@ -46,6 +47,31 @@ if(NOT TARGET glm::glm)
     add_library(glm::glm ALIAS glm)
 endif()
 
+# Assimp (model loading). Downloaded as a zip like GLFW, so Git isn't needed. Only the
+# OBJ importer is built, which keeps the first build to a few minutes. Its source goes
+# in a short folder (.deps/assimp) because Assimp has very deep file paths that can
+# go past Windows' 260-character path limit inside Visual Studio's build folder.
+if(TARGET assimp::assimp)
+    set(SR_ASSIMP_TARGET assimp::assimp)
+else()
+    message(STATUS "Assimp not found - fetching (OBJ importer only; the first build takes a few minutes)")
+    set(BUILD_SHARED_LIBS OFF CACHE BOOL "" FORCE)
+    set(ASSIMP_BUILD_TESTS OFF CACHE BOOL "" FORCE)
+    set(ASSIMP_INSTALL OFF CACHE BOOL "" FORCE)
+    set(ASSIMP_BUILD_ASSIMP_TOOLS OFF CACHE BOOL "" FORCE)
+    set(ASSIMP_WARNINGS_AS_ERRORS OFF CACHE BOOL "" FORCE)
+    set(ASSIMP_NO_EXPORT ON CACHE BOOL "" FORCE)
+    set(ASSIMP_BUILD_ALL_IMPORTERS_BY_DEFAULT OFF CACHE BOOL "" FORCE)
+    set(ASSIMP_BUILD_OBJ_IMPORTER ON CACHE BOOL "" FORCE)
+    set(SR_ASSIMP_URL "https://github.com/assimp/assimp/archive/refs/tags/v5.4.3.zip" CACHE STRING "Where to download Assimp from")
+    FetchContent_Declare(assimp
+        URL ${SR_ASSIMP_URL}
+        DOWNLOAD_EXTRACT_TIMESTAMP TRUE
+        SOURCE_DIR "${CMAKE_SOURCE_DIR}/.deps/assimp")
+    FetchContent_MakeAvailable(assimp)
+    set(SR_ASSIMP_TARGET assimp)
+endif()
+
 find_package(OpenGL REQUIRED)
 
 # GLAD (generated for OpenGL 4.5 core profile, checked into external/glad)
@@ -64,6 +90,8 @@ add_library(sr_core STATIC
     src/game/Player.cpp
     src/game/Primitives.cpp
     src/util/PixelFont.cpp
+    src/util/Noise.cpp
+    src/util/ProceduralTextures.cpp
 )
 target_include_directories(sr_core PUBLIC src)
 target_link_libraries(sr_core PUBLIC glm::glm)
@@ -89,9 +117,12 @@ add_executable(SkywardRuins
     src/gfx/Mesh.cpp
     src/gfx/Renderer.cpp
     src/gfx/UiRenderer.cpp
+    src/gfx/Texture.cpp
+    src/gfx/ShadowMap.cpp
+    src/gfx/Model.cpp
     src/app/Menus.cpp
 )
-target_link_libraries(SkywardRuins PRIVATE sr_core glad glfw OpenGL::GL)
+target_link_libraries(SkywardRuins PRIVATE sr_core glad glfw ${SR_ASSIMP_TARGET} OpenGL::GL)
 target_compile_definitions(SkywardRuins PRIVATE SR_SOURCE_DIR="${CMAKE_SOURCE_DIR}")
 
 if(MSVC)
@@ -105,7 +136,8 @@ endif()
 # Copy the shaders next to the executable on every build
 add_custom_target(copy_resources ALL
     COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/shaders" "$<TARGET_FILE_DIR:SkywardRuins>/shaders"
-    COMMENT "Copying shaders")
+    COMMAND ${CMAKE_COMMAND} -E copy_directory "${CMAKE_SOURCE_DIR}/assets"  "$<TARGET_FILE_DIR:SkywardRuins>/assets"
+    COMMENT "Copying shaders and assets")
 add_dependencies(SkywardRuins copy_resources)
 
 # -----------------------------------------------------------------------------

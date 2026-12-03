@@ -44,6 +44,9 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
       m_camera({0.0f, 9.0f, 16.0f}, 0.0f, -0.4f),
       m_player(m_physics) {
     m_renderer = std::make_unique<Renderer>(resourceRoot + "shaders/");
+    m_robotModel = std::make_unique<Model>(resourceRoot + "assets/models/player.obj");
+    m_crystalModel = std::make_unique<Model>(resourceRoot + "assets/models/crystal.obj");
+    m_portalModel = std::make_unique<Model>(resourceRoot + "assets/models/portal.obj");
     m_ui = std::make_unique<UiRenderer>(resourceRoot + "shaders/");
     generate(m_options.seed);
 
@@ -64,7 +67,8 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
         "  R                back to start    N / B  next / previous seed (Enter after winning)\n"
         "  Goal: collect every crystal, then enter the portal on the purple platform\n"
         "  F2               free-fly camera (WASD fly, E / Q up / down, Shift faster)\n"
-        "  F1               wireframe        F12    screenshot     Esc  back to the title screen\n\n");
+        "  F1               wireframe        F3     shadows on/off  F4  landing marker on/off\n"
+        "  F12              screenshot       Esc    back to the title screen\n\n");
 }
 
 void App::enterScreen(int screen) {
@@ -92,6 +96,13 @@ void App::generate(uint32_t seed) {
     m_options.seed = seed;
     m_level = m_generator.generate(seed);
     std::printf("Seed %u: %zu platforms, %zu crystal spots\n", seed, m_level.platforms.size(), m_level.crystals.size());
+
+    // The landscape below is generated from the same seed, centred under the path.
+    glm::vec3 centre(0.0f);
+    for (const PlatformDesc& p : m_level.platforms) {
+        centre += p.centre;
+    }
+    m_renderer->setTerrain(seed, centre / static_cast<float>(m_level.platforms.size()));
 
     // The Level moves the moving platforms and gives the player their collision boxes.
     m_world = std::make_unique<Level>(m_level);
@@ -128,6 +139,8 @@ void App::handleInput(float dt) {
     if (in.wasPressed(GLFW_KEY_B) && m_options.seed > 1) generate(m_options.seed - 1);
     if (in.wasPressed(GLFW_KEY_F1)) m_wireframe = !m_wireframe;
     if (in.wasPressed(GLFW_KEY_F2)) m_freeCamera = !m_freeCamera;
+    if (in.wasPressed(GLFW_KEY_F3)) m_shadows = !m_shadows;
+    if (in.wasPressed(GLFW_KEY_F4)) m_landingMarker = !m_landingMarker;
     if (in.wasPressed(GLFW_KEY_R)) {
         m_checkpoint = m_level.spawn;
         respawn();
@@ -282,69 +295,64 @@ RenderScene App::buildScene(float time, float alpha) const {
         s.platforms.push_back({model, platformColour(p, i)});
     }
 
-    // Player: a box for now (the robot model arrives in milestone 4), plus a dark
-    // "visor" on the front so you can see which way it faces. Its position is blended
+    // Player: the robot model, turned to face where it's going. Its position is blended
     // between the last two physics steps so movement looks smooth at any frame rate.
     const glm::vec3 centre = glm::mix(m_prevPlayerCentre, m_player.centre(), alpha);
-    glm::mat4 body = glm::translate(glm::mat4(1.0f), centre);
-    body = glm::rotate(body, m_player.facingYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
-    s.platforms.push_back({glm::scale(body, m_player.halfExtents()), {0.85f, 0.12f, 0.15f, 1.0f}});
-    const glm::vec3 visorSize(0.22f, 0.10f, 0.04f);
-    const glm::mat4 visor = glm::translate(body, glm::vec3(0.0f, 0.38f, m_player.halfExtents().z + visorSize.z));
-    s.platforms.push_back({glm::scale(visor, visorSize), {0.05f, 0.08f, 0.12f, 1.0f}});
+    const glm::vec3 feet = centre - glm::vec3(0.0f, m_player.halfExtents().y, 0.0f); // the model's origin is at its feet
+    glm::mat4 robot = glm::translate(glm::mat4(1.0f), feet);
+    robot = glm::rotate(robot, m_player.facingYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
+    s.models.push_back({m_robotModel.get(), robot});
+    s.shadowFocus = centre; // the shadow map follows the player
+    s.playerFeet = feet;    // for the landing marker
 
     addCrystalsAndPortal(s);
     return s;
 }
 
 void App::addCrystalsAndPortal(RenderScene& s) const {
-    // Until the real models arrive (milestone 4), crystals and the portal are built from cubes.
     const float t = m_world->time();
+    const glm::vec3 playerCentre = m_player.centre();
 
-    // Crystals: a cube stood on its corner makes a diamond. They bob and spin; a collected
-    // crystal swells and shrinks away over 0.3 s instead of vanishing instantly.
-    const glm::vec4 crystalColour(0.30f, 0.90f, 1.00f, 1.0f);
-    const glm::vec3 crystalGlow(0.12f, 0.45f, 0.60f);
+    // Crystals bob and spin; a collected crystal swells and shrinks away over 0.3 s.
+    // Each uncollected crystal is also a small light; the nearest ones are used (the shader allows 8).
+    std::vector<std::pair<float, PointLight>> crystalLights;
     const auto& crystals = m_world->crystals();
     for (size_t i = 0; i < crystals.size(); ++i) {
         const Level::Crystal& c = crystals[i];
-        float scale = 0.28f;
+        float scale = 1.0f;
         if (c.collected) {
             const float age = t - c.collectedAt;
             if (age > 0.3f) continue;
-            scale *= (1.0f + age * 4.0f) * (1.0f - age / 0.3f);
+            scale = (1.0f + age * 4.0f) * (1.0f - age / 0.3f);
         }
         const float phase = static_cast<float>(i);
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), c.position + glm::vec3(0.0f, 0.15f * std::sin(t * 2.0f + phase), 0.0f));
+        const glm::vec3 pos = c.position + glm::vec3(0.0f, 0.15f * std::sin(t * 2.0f + phase), 0.0f);
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), pos);
         m = glm::rotate(m, t * 1.5f + phase, glm::vec3(0.0f, 1.0f, 0.0f));
-        m = glm::rotate(m, glm::radians(45.0f), glm::vec3(0.0f, 0.0f, 1.0f));
-        m = glm::rotate(m, glm::radians(35.26f), glm::vec3(1.0f, 0.0f, 0.0f));
-        s.platforms.push_back({glm::scale(m, glm::vec3(scale)), crystalColour, crystalGlow});
+        s.models.push_back({m_crystalModel.get(), glm::scale(m, glm::vec3(scale))});
+        if (!c.collected) {
+            crystalLights.push_back({glm::length(pos - playerCentre), {pos, glm::vec3(0.25f, 0.85f, 1.1f) * 1.6f, 5.0f}});
+        }
     }
 
-    // Portal: a ring of 16 blocks facing the path. Grey and slow while locked;
-    // purple, glowing and spinning faster once every crystal is collected.
+    // Portal: grey and slow while locked; purple, glowing and spinning faster once every
+    // crystal is collected. It also lights its platform (red while locked).
     const bool open = m_world->portalOpen();
-    glm::mat4 base = glm::translate(glm::mat4(1.0f), m_world->portalPosition());
-    base = glm::rotate(base, m_world->portalYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
-    base = glm::rotate(base, t * (open ? 1.5f : 0.3f), glm::vec3(0.0f, 0.0f, 1.0f));
-    const float pulse = 0.8f + 0.2f * std::sin(t * 4.0f);
-    constexpr int kBlocks = 16;
-    constexpr float kRadius = 1.3f;
-    for (int k = 0; k < kBlocks; ++k) {
-        const float a = 6.2831853f * static_cast<float>(k) / kBlocks;
-        glm::mat4 m = glm::translate(base, glm::vec3(kRadius * std::cos(a), kRadius * std::sin(a), 0.0f));
-        m = glm::rotate(m, a, glm::vec3(0.0f, 0.0f, 1.0f));
-        const bool light = (k / 2) % 2 == 0; // alternating pairs, so the spin is visible
-        const glm::vec4 colour = open ? (light ? glm::vec4(0.75f, 0.60f, 1.00f, 1.0f) : glm::vec4(0.40f, 0.30f, 0.60f, 1.0f))
-                                      : (light ? glm::vec4(0.45f, 0.43f, 0.48f, 1.0f) : glm::vec4(0.30f, 0.29f, 0.33f, 1.0f));
-        const glm::vec3 glow = open ? glm::vec3(0.20f, 0.08f, 0.40f) * pulse : glm::vec3(0.0f);
-        s.platforms.push_back({glm::scale(m, glm::vec3(0.16f, 0.22f, 0.12f)), colour, glow});
+    glm::mat4 portal = glm::translate(glm::mat4(1.0f), m_world->portalPosition());
+    portal = glm::rotate(portal, m_world->portalYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
+    portal = glm::rotate(portal, t * (open ? 1.5f : 0.3f), glm::vec3(0.0f, 0.0f, 1.0f));
+    ModelInstance portalInst{m_portalModel.get(), portal};
+    portalInst.tint = open ? glm::vec3(1.0f) : glm::vec3(0.45f, 0.42f, 0.5f);
+    portalInst.extraEmissive = open ? glm::vec3(0.25f, 0.1f, 0.5f) * (0.8f + 0.2f * std::sin(t * 4.0f))
+                                    : glm::vec3(0.15f, 0.02f, 0.02f);
+    s.models.push_back(portalInst);
+    s.lights.push_back({m_world->portalPosition(), open ? glm::vec3(0.8f, 0.4f, 1.6f) : glm::vec3(0.8f, 0.15f, 0.1f), 9.0f});
+
+    std::sort(crystalLights.begin(), crystalLights.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (size_t i = 0; i < crystalLights.size() && s.lights.size() < 8; ++i) {
+        s.lights.push_back(crystalLights[i].second);
     }
-    // The portal's centre: dark red while locked, glowing purple when open.
-    const glm::vec4 coreColour = open ? glm::vec4(0.25f, 0.12f, 0.50f, 1.0f) : glm::vec4(0.15f, 0.05f, 0.05f, 1.0f);
-    const glm::vec3 coreGlow = open ? glm::vec3(0.30f, 0.12f, 0.60f) * pulse : glm::vec3(0.12f, 0.02f, 0.02f);
-    s.platforms.push_back({glm::scale(base, glm::vec3(1.0f, 1.0f, 0.03f)), coreColour, coreGlow});
 }
 
 void App::updateTitle(float frameDt) {
@@ -358,7 +366,7 @@ void App::updateTitle(float frameDt) {
                   m_options.seed, m_world->collectedCount(), m_world->totalCrystals(),
                   m_state == State::Won ? "LEVEL COMPLETE - press Enter for the next level"
                                         : (m_world->portalOpen() ? "portal OPEN" : "portal locked"),
-                  m_elapsed, m_falls, m_titleFrames / m_titleTimer, m_freeCamera ? " | FREE CAMERA" : "");
+                  m_elapsed, m_falls, m_titleFrames / m_titleTimer, m_freeCamera ? " | FREE CAMERA" : (m_shadows ? "" : " | shadows OFF"));
     m_window.setTitle(buf);
     m_titleTimer = 0.0f;
     m_titleFrames = 0;
@@ -422,7 +430,7 @@ int App::run() {
 
         const glm::ivec2 fb = m_window.framebufferSize();
         if (fb.x > 0 && fb.y > 0) { // This part of the code is for the skip rendering while minimised
-            m_renderer->render(buildScene(static_cast<float>(now), alpha), fb, m_wireframe);
+            m_renderer->render(buildScene(static_cast<float>(now), alpha), fb, RenderSettings{m_wireframe, m_shadows, m_landingMarker});
             if (m_screen != GameScreen) {
                 m_ui->begin(fb);
                 if (m_screen == TitleScreen) {

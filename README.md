@@ -20,7 +20,7 @@ The game opens on a **title screen**, then an **instructions screen** (goal, con
 | Move | WASD / arrow keys (or left stick) |
 | Jump (hold for higher) | Space (or A) |
 | Orbit camera | Mouse, Q / E (or right stick) |
-| Zoom | Scroll wheel |
+| Zoom | Scroll wheel | 
 | Free / capture the mouse | Tab |
 | Back to the title screen | Esc (Esc again on the title quits) |
 | Continue on a menu | Enter or Space (or Start / A) |

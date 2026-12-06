@@ -6,6 +6,12 @@
 
 namespace sr {
 
+// Per-instance data for instanced drawing (one entry per platform).
+struct InstanceData {
+    glm::mat4 model;
+    glm::vec4 color;
+};
+
 // This part of the code is for the GPU copy of a MeshData: owns a VAO + vertex buffer + index buffer.
 // This part of the code is for the vertex layout: location 0 = position, 1 = normal, 2 = uv.
 class Mesh {
@@ -18,6 +24,14 @@ public:
     Mesh& operator=(const Mesh&) = delete;
 
     void draw() const;
+
+    // Draws `instanceCount` copies in one call. baseInstance offsets where
+    // per-instance data is read from in the instance buffer.
+    void drawInstanced(GLsizei instanceCount, GLuint baseInstance = 0) const;
+
+    // Binds `instanceBuffer` (an array of InstanceData) to attribute locations
+    // 3-6 (mat4 model) and 7 (vec4 colour), advancing once per instance.
+    void attachInstanceBuffer(GLuint instanceBuffer) const;
 
     GLsizei indexCount() const { return m_indexCount; }
 

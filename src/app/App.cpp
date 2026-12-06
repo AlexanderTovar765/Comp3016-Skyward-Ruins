@@ -1,4 +1,5 @@
 #include "app/App.h"
+#include "app/Hud.h"
 #include "app/Menus.h"
 
 #include <GLFW/glfw3.h>
@@ -47,6 +48,8 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
     m_robotModel = std::make_unique<Model>(resourceRoot + "assets/models/player.obj");
     m_crystalModel = std::make_unique<Model>(resourceRoot + "assets/models/crystal.obj");
     m_portalModel = std::make_unique<Model>(resourceRoot + "assets/models/portal.obj");
+    m_audio = createAudio(resourceRoot + "assets/sounds/");
+    m_audio->startAmbience();
     m_ui = std::make_unique<UiRenderer>(resourceRoot + "shaders/");
     generate(m_options.seed);
 
@@ -64,10 +67,11 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
         "\nControls\n"
         "  WASD / arrows    move             Space  jump (hold for higher)\n"
         "  Mouse / Q E      orbit camera     Scroll zoom           Tab  free / capture the mouse\n"
-        "  R                back to start    N / B  next / previous seed (Enter after winning)\n"
+        "  R                restart level    N / B  next / previous seed (Enter after winning)\n"
         "  Goal: collect every crystal, then enter the portal on the purple platform\n"
         "  F2               free-fly camera (WASD fly, E / Q up / down, Shift faster)\n"
         "  F1               wireframe        F3     shadows on/off  F4  landing marker on/off\n"
+        "  F5               frustum culling on/off            M      mute\n"
         "  F12              screenshot       Esc    back to the title screen\n\n");
 }
 
@@ -111,6 +115,8 @@ void App::generate(uint32_t seed) {
     m_falls = 0;
     m_elapsed = 0.0f;
     m_state = State::Playing;
+    m_squash = 0.0f;
+    m_lockedMessage = 0.0f;
     respawn();
     m_orbit.setYaw(0.0f);
     m_orbit.snapTo(m_player.centre() + kCameraTargetOffset);
@@ -141,9 +147,13 @@ void App::handleInput(float dt) {
     if (in.wasPressed(GLFW_KEY_F2)) m_freeCamera = !m_freeCamera;
     if (in.wasPressed(GLFW_KEY_F3)) m_shadows = !m_shadows;
     if (in.wasPressed(GLFW_KEY_F4)) m_landingMarker = !m_landingMarker;
+    if (in.wasPressed(GLFW_KEY_F5)) m_frustumCulling = !m_frustumCulling;
+    if (in.wasPressed(GLFW_KEY_M)) m_audio->setMuted(!m_audio->isMuted());
     if (in.wasPressed(GLFW_KEY_R)) {
-        m_checkpoint = m_level.spawn;
-        respawn();
+        // Restart the whole level: same seed, so the same platforms, but crystals,
+        // timer and falls all reset (generate() rebuilds everything from the seed).
+        generate(m_options.seed);
+        return;
     }
 
     if (!m_freeCamera) {
@@ -241,12 +251,25 @@ void App::fixedUpdate(float dt) {
     m_jumpQueued = false;
     const PlayerEvents events = m_player.update(dt, input, m_world->colliders(), m_world->colliderDeltas());
 
+    if (events.jumped) {
+        m_audio->play(Sound::Jump);
+        m_squash = -0.22f; // stretch upwards on take-off
+    }
+
     // Bounce pads: landing on one launches the player much higher than a jump.
     // The generator already plans the next platform for this bigger arc.
     if (events.landed && m_player.groundIndex() >= 0 &&
         m_level.platforms[m_player.groundIndex()].type == PlatformType::Bounce) {
         m_player.launch(m_physics.bounceSpeed);
+        m_audio->play(Sound::Bounce);
+        m_squash = 0.35f;
+    } else if (events.landed) {
+        if (events.landingSpeed > 6.0f) {
+            m_audio->play(Sound::Land);
+        }
+        m_squash = std::clamp(events.landingSpeed * 0.02f, 0.0f, 0.3f); // harder landings squash more
     }
+    m_squash *= std::exp(-9.0f * dt); // spring back to normal shape
 
     // Checkpoint: the last start or normal platform the player stood on.
     if (m_player.isGrounded() && m_player.groundIndex() >= 0) {
@@ -259,21 +282,30 @@ void App::fixedUpdate(float dt) {
     // Crystals: collected by touching them.
     const int before = m_world->collectedCount();
     if (m_world->collectNear(m_player.centre(), kCrystalPickupRadius) > 0) {
+        m_audio->play(Sound::Collect);
         std::printf("Crystal %d / %d\n", m_world->collectedCount(), m_world->totalCrystals());
         if (m_world->portalOpen() && before < m_world->totalCrystals()) {
+            m_audio->play(Sound::PortalOpen);
             std::printf("All crystals collected - the portal is open!\n");
         }
     }
 
     // Portal: entering it wins the level, but only once it is open.
-    if (m_world->portalOpen() && glm::length(m_player.centre() - m_world->portalPosition()) < kPortalRadius) {
+    m_lockedMessage = std::max(0.0f, m_lockedMessage - dt);
+    const bool atPortal = glm::length(m_player.centre() - m_world->portalPosition()) < kPortalRadius;
+    if (atPortal && !m_world->portalOpen() && m_lockedMessage <= 0.0f) {
+        m_lockedMessage = 2.5f; // tell the player why nothing happened
+    }
+    if (atPortal && m_world->portalOpen()) {
         m_state = State::Won;
+        m_audio->play(Sound::Win);
         std::printf("Level complete in %.1f s with %d falls. Press Enter or N for the next level.\n", m_elapsed, m_falls);
     }
 
     // Fell off the level: back to the checkpoint.
     if (m_player.centre().y < m_level.killHeight) {
         ++m_falls;
+        m_audio->play(Sound::Fall);
         respawn();
     }
 }
@@ -301,6 +333,8 @@ RenderScene App::buildScene(float time, float alpha) const {
     const glm::vec3 feet = centre - glm::vec3(0.0f, m_player.halfExtents().y, 0.0f); // the model's origin is at its feet
     glm::mat4 robot = glm::translate(glm::mat4(1.0f), feet);
     robot = glm::rotate(robot, m_player.facingYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
+    // Squash & stretch: shorter and wider on landing, taller and thinner on take-off.
+    robot = glm::scale(robot, glm::vec3(1.0f + m_squash * 0.5f, 1.0f - m_squash, 1.0f + m_squash * 0.5f));
     s.models.push_back({m_robotModel.get(), robot});
     s.shadowFocus = centre; // the shadow map follows the player
     s.playerFeet = feet;    // for the landing marker
@@ -342,11 +376,13 @@ void App::addCrystalsAndPortal(RenderScene& s) const {
     portal = glm::rotate(portal, m_world->portalYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
     portal = glm::rotate(portal, t * (open ? 1.5f : 0.3f), glm::vec3(0.0f, 0.0f, 1.0f));
     ModelInstance portalInst{m_portalModel.get(), portal};
-    portalInst.tint = open ? glm::vec3(1.0f) : glm::vec3(0.45f, 0.42f, 0.5f);
+    portalInst.tint = open ? glm::vec3(1.0f) : glm::vec3(0.6f);
     portalInst.extraEmissive = open ? glm::vec3(0.25f, 0.1f, 0.5f) * (0.8f + 0.2f * std::sin(t * 4.0f))
-                                    : glm::vec3(0.15f, 0.02f, 0.02f);
+                                    : glm::vec3(0.06f, 0.0f, 0.0f);
+    portalInst.glowScale = open ? 1.0f : 0.0f;  // a locked portal's centre is dark, not glowing
+    portalInst.saturation = open ? 1.0f : 0.1f; // and nearly grey, so "locked" reads at a glance
     s.models.push_back(portalInst);
-    s.lights.push_back({m_world->portalPosition(), open ? glm::vec3(0.8f, 0.4f, 1.6f) : glm::vec3(0.8f, 0.15f, 0.1f), 9.0f});
+    s.lights.push_back({m_world->portalPosition(), open ? glm::vec3(0.8f, 0.4f, 1.6f) : glm::vec3(0.5f, 0.08f, 0.05f), 9.0f});
 
     std::sort(crystalLights.begin(), crystalLights.end(),
               [](const auto& a, const auto& b) { return a.first < b.first; });
@@ -362,11 +398,12 @@ void App::updateTitle(float frameDt) {
         return;
     }
     char buf[256];
-    std::snprintf(buf, sizeof(buf), "Skyward Ruins | seed %u | crystals %d/%d | %s | time %.1f s | falls %d | %.0f fps%s",
-                  m_options.seed, m_world->collectedCount(), m_world->totalCrystals(),
-                  m_state == State::Won ? "LEVEL COMPLETE - press Enter for the next level"
-                                        : (m_world->portalOpen() ? "portal OPEN" : "portal locked"),
-                  m_elapsed, m_falls, m_titleFrames / m_titleTimer, m_freeCamera ? " | FREE CAMERA" : (m_shadows ? "" : " | shadows OFF"));
+    // The HUD shows the game state now; the title shows performance, for testing optimisations.
+    const RenderStats& st = m_renderer->stats();
+    std::snprintf(buf, sizeof(buf), "Skyward Ruins | seed %u | %.0f fps | %d draw calls | platforms drawn %d/%d | models drawn %d/%d%s%s%s",
+                  m_options.seed, m_titleFrames / m_titleTimer, st.drawCalls, st.platformsDrawn, st.platformsTotal,
+                  st.modelsDrawn, st.modelsTotal, m_frustumCulling ? "" : " | culling OFF",
+                  m_shadows ? "" : " | shadows OFF", m_freeCamera ? " | FREE CAMERA" : "");
     m_window.setTitle(buf);
     m_titleTimer = 0.0f;
     m_titleFrames = 0;
@@ -430,8 +467,23 @@ int App::run() {
 
         const glm::ivec2 fb = m_window.framebufferSize();
         if (fb.x > 0 && fb.y > 0) { // This part of the code is for the skip rendering while minimised
-            m_renderer->render(buildScene(static_cast<float>(now), alpha), fb, RenderSettings{m_wireframe, m_shadows, m_landingMarker});
-            if (m_screen != GameScreen) {
+            m_renderer->render(buildScene(static_cast<float>(now), alpha), fb,
+                               RenderSettings{m_wireframe, m_shadows, m_landingMarker, m_frustumCulling});
+            if (m_screen == GameScreen) {
+                HudState hud;
+                hud.crystalsCollected = m_world->collectedCount();
+                hud.crystalsTotal = m_world->totalCrystals();
+                hud.elapsedSeconds = m_elapsed;
+                hud.falls = m_falls;
+                hud.seed = m_options.seed;
+                hud.portalOpen = m_world->portalOpen();
+                hud.won = m_state == State::Won;
+                hud.lockedMessage = m_lockedMessage;
+                hud.muted = m_audio->isMuted();
+                m_ui->begin(fb);
+                hud::draw(*m_ui, hud, static_cast<float>(now));
+                m_ui->end();
+            } else {
                 m_ui->begin(fb);
                 if (m_screen == TitleScreen) {
                     menus::drawTitle(*m_ui, static_cast<float>(now));
@@ -455,8 +507,11 @@ int App::run() {
         updateTitle(dt);
         ++m_frame;
         if (lastSmokeFrame) {
-            std::printf("Smoke test finished: %d frames, %d falls, %d/%d crystals\n", m_frame, m_falls,
-                        m_world->collectedCount(), m_world->totalCrystals());
+            const RenderStats& st = m_renderer->stats();
+            std::printf("Smoke test finished: %d frames, %d falls, %d/%d crystals | last frame: %d draw calls, "
+                        "platforms drawn %d/%d, models drawn %d/%d\n", m_frame, m_falls,
+                        m_world->collectedCount(), m_world->totalCrystals(), st.drawCalls,
+                        st.platformsDrawn, st.platformsTotal, st.modelsDrawn, st.modelsTotal);
             break;
         }
     }

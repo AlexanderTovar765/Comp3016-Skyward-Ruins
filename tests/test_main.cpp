@@ -5,6 +5,7 @@
 
 #include "game/AABB.h"
 #include "game/FlyCamera.h"
+#include "game/Frustum.h"
 #include "game/Level.h"
 #include "game/LevelGenerator.h"
 #include "game/OrbitCamera.h"
@@ -485,7 +486,7 @@ TEST(every_crystal_can_be_reached) {
 // ---------------------------------------------------------------- Menus: pixel font
 
 TEST(pixel_font_glyphs_are_well_formed) {
-    const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+/!?()<>'";
+    const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+/!?()<>'*";
     for (char c : chars) {
         const char* const* rows = pixelfont::glyph(c);
         CHECK(rows != nullptr);
@@ -572,6 +573,26 @@ TEST(stone_texture_has_visible_block_pattern) {
         CHECK(img.pixels[i + 3] == 255); // fully opaque
     }
     CHECK(brightest - darkest > 60); // mortar lines are clearly darker than the stones
+}
+
+// ---------------------------------------------------------------- Milestone 5: frustum culling
+
+TEST(frustum_culls_boxes_outside_view) {
+    OrbitCamera cam;
+    cam.snapTo({0, 0, 0}); // camera behind origin, looking towards -Z
+    const Frustum f(cam.projection(16.0f / 9.0f) * cam.view());
+    CHECK(f.intersects(AABB::fromCentre({0, 0, -10}, {1, 1, 1})));   // in front
+    CHECK(!f.intersects(AABB::fromCentre({0, 0, 40}, {1, 1, 1})));   // behind camera
+    CHECK(!f.intersects(AABB::fromCentre({200, 0, -10}, {1, 1, 1}))); // far to the side
+    CHECK(!f.intersects(AABB::fromCentre({0, 0, -5000}, {1, 1, 1}))); // beyond far plane
+}
+
+TEST(frustum_keeps_boxes_that_straddle_an_edge) {
+    OrbitCamera cam;
+    cam.snapTo({0, 0, 0});
+    const Frustum f(cam.projection(16.0f / 9.0f) * cam.view());
+    // A long platform reaching from off-screen into view must not be culled.
+    CHECK(f.intersects(AABB{{-300.0f, -1.0f, -12.0f}, {0.0f, 1.0f, -8.0f}}));
 }
 
 } // This part of the code is for the namespace

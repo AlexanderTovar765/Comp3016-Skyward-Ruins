@@ -6,6 +6,7 @@ namespace sr {
 // A tiny built-in 5x7 pixel font, so on-screen text needs no font library.
 // Each glyph is 7 rows of 5 characters: '#' = lit pixel, ' ' = empty.
 // Text is drawn upper-case; characters without a glyph are drawn as a space.
+// '*' is drawn as a crystal (diamond) icon.
 namespace pixelfont {
 
 constexpr int kGlyphWidth = 5;

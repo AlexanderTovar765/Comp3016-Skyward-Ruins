@@ -26,6 +26,8 @@ struct ModelInstance {
     glm::mat4 transform{1.0f};
     glm::vec3 tint{1.0f};          // multiplies the model's own colours
     glm::vec3 extraEmissive{0.0f}; // extra glow on top of the model's own
+    float glowScale = 1.0f;        // scales the model's own glow (0 = switched off)
+    float saturation = 1.0f;       // 1 = the model's own colours, 0 = greyscale (e.g. a locked portal)
 };
 
 struct PointLight {
@@ -39,6 +41,16 @@ struct RenderSettings {
     bool wireframe = false;
     bool shadows = true;
     bool landingMarker = true;
+    bool frustumCulling = true;
+};
+
+// What the last frame cost, shown in the window title (F5 toggles culling to compare).
+struct RenderStats {
+    int drawCalls = 0;
+    int platformsDrawn = 0;
+    int platformsTotal = 0;
+    int modelsDrawn = 0;
+    int modelsTotal = 0;
 };
 
 // This part of the code is for the description of one frame. The app fills it in; the renderer only draws it
@@ -68,15 +80,18 @@ public:
     void setTerrain(uint32_t seed, const glm::vec3& centre);
 
     int drawCalls() const { return m_drawCalls; }
+    const RenderStats& stats() const { return m_stats; }
 
 private:
     void skyPass(const RenderScene& scene, const glm::mat4& viewProj);
     void platformPass(const RenderScene& scene, const glm::mat4& viewProj, bool wireframe);
+    void cullAndUpload(const RenderScene& scene, const glm::mat4& viewProj, const RenderSettings& settings);
+    void ensureInstanceCapacity(size_t count);
     void updateLightMatrix(const glm::vec3& focus);
     void shadowPass(const RenderScene& scene);
     void setFrameUniforms(const RenderScene& scene, const glm::mat4& viewProj, const RenderSettings& settings);
     void terrainPass();
-    void drawModels(const Shader& shader, const RenderScene& scene, bool depthOnly);
+    void drawModels(const Shader& shader, const RenderScene& scene, bool depthOnly, bool cull);
 
     Shader m_lit;
     Shader m_sky;
@@ -90,6 +105,15 @@ private:
     glm::mat4 m_terrainModel{1.0f};
     glm::mat4 m_waterModel{1.0f};
     glm::mat4 m_lightViewProj{1.0f};
+    // Instancing: one buffer holding [all platforms][visible platforms]. The shadow pass
+    // reads the first block, the main pass the second, so each is a single draw call.
+    GLuint m_instanceBuffer = 0;
+    size_t m_instanceCapacity = 0;
+    std::vector<InstanceData> m_instances;  // scratch lists reused every frame,
+    std::vector<char> m_modelVisible;       // so culling never allocates
+    size_t m_platformCount = 0;
+    size_t m_visibleCount = 0;
+    RenderStats m_stats;
     bool m_shadowsOn = true; // remembered for passes after the terrain switches shadows off
     GLuint m_emptyVao = 0; // This part of the code is for the the sky's full-screen triangle needs a VAO but no buffers
     int m_drawCalls = 0;

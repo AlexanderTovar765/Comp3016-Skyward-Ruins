@@ -1,4 +1,5 @@
 #pragma once
+#include "audio/Audio.h"
 #include "core/Window.h"
 #include "game/FlyCamera.h"
 #include "game/Level.h"
@@ -35,6 +36,7 @@ struct AppOptions {
 // Milestone 3: crystals to collect, an exit portal that opens when all are collected, and winning.
 // Also: a title screen and an instructions screen before the game.
 // Milestone 4: shadows, terrain and textures, and Assimp models for the robot, crystals and portal.
+// Milestone 5: instancing and frustum culling, the in-game HUD, irrKlang sound and squash & stretch.
 class App {
 public:
     App(const AppOptions& options, const std::string& resourceRoot);
@@ -63,6 +65,7 @@ private:
     std::unique_ptr<Model> m_robotModel;    // loaded with Assimp from assets/models
     std::unique_ptr<Model> m_crystalModel;
     std::unique_ptr<Model> m_portalModel;
+    std::unique_ptr<IAudio> m_audio;        // irrKlang, or silent if built without it
 
     // Screens: title -> instructions -> game. Esc goes back one step.
     enum Screen { TitleScreen = 0, InstructionsScreen = 1, GameScreen = 2 };
@@ -77,6 +80,9 @@ private:
     bool m_wireframe = false;
     bool m_shadows = true;        // F3
     bool m_landingMarker = true;  // F4
+    bool m_frustumCulling = true; // F5
+    float m_squash = 0.0f;        // squash & stretch: + squashes (landing), - stretches (jumping)
+    float m_lockedMessage = 0.0f; // seconds left of the "collect every crystal" message
 
     // Player and physics
     Player m_player;

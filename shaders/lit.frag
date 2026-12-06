@@ -9,6 +9,7 @@ in VS_OUT {
     vec3 normal;
     vec2 uv;
     vec4 lightSpacePos;
+    vec4 color;
 } fs;
 
 out vec4 FragColor;
@@ -20,7 +21,7 @@ const int MAT_TERRAIN = 2; // height/slope-coloured terrain far below
 const int MAT_WATER   = 3; // animated water
 
 uniform int   uMaterial;
-uniform vec4  uColor;
+uniform float uSaturation;    // 1 = normal colour, 0 = greyscale (a locked portal)
 uniform vec3  uEmissive;      // self-lit glow (crystals, portal); unaffected by the sun
 uniform float uSpecular;      // highlight strength
 uniform float uShininess;     // highlight tightness
@@ -104,7 +105,8 @@ vec3 waterNormal(vec3 pos) {
 
 void main() {
     vec3 n = normalize(fs.normal);
-    vec3 albedo = uColor.rgb;
+    vec3 albedo = fs.color.rgb;
+    albedo = mix(vec3(dot(albedo, vec3(0.299, 0.587, 0.114))), albedo, uSaturation); // desaturate towards grey
 
     if (uMaterial == MAT_STONE) {
         albedo *= triplanar(uStoneTex, fs.worldPos, n, 0.5);

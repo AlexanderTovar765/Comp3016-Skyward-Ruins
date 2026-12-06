@@ -1,5 +1,5 @@
-"""Generates the 3D models used by Skyward Ruins, so the project contains no
-third-party art. (Sound effects are added in milestone 5.)
+"""Generates every asset used by Skyward Ruins, so the project contains no
+third-party art or audio.
 
     python tools/gen_assets.py
 
@@ -7,10 +7,14 @@ Writes:
   assets/models/player.obj|.mtl   small robot explorer (faces +Z, feet at y = 0)
   assets/models/crystal.obj|.mtl  hexagonal bipyramid collectable
   assets/models/portal.obj|.mtl   exit portal ring with a glowing core
+  assets/sounds/*.wav             synthesised 16-bit mono sound effects
 """
 
 import math
 import os
+import random
+import struct
+import wave
 
 ROOT = os.path.join(os.path.dirname(os.path.abspath(__file__)), "..", "assets")
 
@@ -150,11 +154,99 @@ def make_portal():
     })
 
 
+# --------------------------------------------------------------------------- WAV synthesis
+
+RATE = 22050
+
+
+def save_wav(name, samples):
+    path = os.path.join(ROOT, "sounds", name)
+    peak = max(1e-6, max(abs(s) for s in samples))
+    scale = 0.85 / peak
+    with wave.open(path, "wb") as w:
+        w.setnchannels(1)
+        w.setsampwidth(2)
+        w.setframerate(RATE)
+        w.writeframes(b"".join(struct.pack("<h", int(max(-1, min(1, s * scale)) * 32767)) for s in samples))
+    print("wrote", path, f"{len(samples) / RATE:.2f}s")
+
+
+def env(t, length, attack=0.005):
+    """Short attack then exponential-ish decay to zero at `length`."""
+    if t < attack:
+        return t / attack
+    return max(0.0, 1.0 - (t - attack) / (length - attack)) ** 2
+
+
+def sweep(f0, f1, length, wave_fn=math.sin, vibrato=0.0):
+    out, phase = [], 0.0
+    for i in range(int(RATE * length)):
+        t = i / RATE
+        f = f0 + (f1 - f0) * (t / length)
+        f *= 1.0 + vibrato * math.sin(2 * math.pi * 18 * t)
+        phase += 2 * math.pi * f / RATE
+        out.append(wave_fn(phase) * env(t, length))
+    return out
+
+
+def square(p):
+    return 1.0 if math.sin(p) >= 0 else -1.0
+
+
+def notes(freqs, note_len, overlap=1.0):
+    total = int(RATE * (note_len * len(freqs) + note_len * overlap))
+    out = [0.0] * total
+    for k, f in enumerate(freqs):
+        start = int(RATE * note_len * k)
+        for i in range(int(RATE * note_len * (1 + overlap))):
+            t = i / RATE
+            s = math.sin(2 * math.pi * f * t) + 0.3 * math.sin(4 * math.pi * f * t)
+            out[start + i] += s * env(t, note_len * (1 + overlap))
+    return out
+
+
+def noise_burst(length, lowpass=0.1, seed=1):
+    rnd = random.Random(seed)
+    out, y = [], 0.0
+    for i in range(int(RATE * length)):
+        y += lowpass * (rnd.uniform(-1, 1) - y)
+        out.append(y * env(i / RATE, length, 0.002))
+    return out
+
+
+def wind_loop(length=6.0, seed=7):
+    """Filtered noise with slow swells; cross-faded so it loops seamlessly."""
+    rnd = random.Random(seed)
+    n = int(RATE * length)
+    fade = int(RATE * 0.5)
+    raw, y = [], 0.0
+    for i in range(n + fade):
+        y += 0.02 * (rnd.uniform(-1, 1) - y)
+        t = i / RATE
+        swell = 0.6 + 0.4 * math.sin(2 * math.pi * t / length * 2) * math.sin(2 * math.pi * t / length * 3 + 1)
+        raw.append(y * swell)
+    out = raw[:n]
+    for i in range(fade):  # blend the tail into the head
+        a = i / fade
+        out[i] = raw[i] * a + raw[n + i] * (1 - a)
+    return out
+
+
 def main():
     os.makedirs(os.path.join(ROOT, "models"), exist_ok=True)
+    os.makedirs(os.path.join(ROOT, "sounds"), exist_ok=True)
     make_player()
     make_crystal()
     make_portal()
+
+    save_wav("jump.wav", sweep(320, 720, 0.16, square))
+    save_wav("land.wav", noise_burst(0.12, 0.08, seed=2))
+    save_wav("collect.wav", notes([988, 1319, 1976], 0.06, overlap=2.0))
+    save_wav("bounce.wav", sweep(180, 900, 0.35, math.sin, vibrato=0.08))
+    save_wav("fall.wav", sweep(700, 120, 0.6, math.sin))
+    save_wav("portal.wav", notes([523, 659, 784, 1047, 1319], 0.08, overlap=3.0))
+    save_wav("win.wav", notes([523, 659, 784, 1047, 784, 1047, 1319, 1568], 0.11, overlap=2.0))
+    save_wav("wind_loop.wav", wind_loop())
 
 
 if __name__ == "__main__":

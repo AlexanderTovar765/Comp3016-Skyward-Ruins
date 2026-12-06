@@ -1,5 +1,6 @@
 #include "gfx/Renderer.h"
 
+#include "game/Frustum.h"
 #include "game/Primitives.h"
 #include "util/Noise.h"
 
@@ -51,6 +52,11 @@ Renderer::Renderer(const std::string& shaderDir)
     m_stoneTex = std::make_unique<Texture2D>(makeStoneTexture(256, 11u));   // procedural, no image files
     m_detailTex = std::make_unique<Texture2D>(makeDetailTexture(256, 23u));
     m_shadowMap = std::make_unique<ShadowMap>(kShadowMapSize);
+
+    // Instance buffer for the platforms, connected to the cube's VAO once.
+    glGenBuffers(1, &m_instanceBuffer);
+    ensureInstanceCapacity(64);
+    m_cube->attachInstanceBuffer(m_instanceBuffer);
     glGenVertexArrays(1, &m_emptyVao);
 
     // This part of the code is for the constant uniforms are set once here, not every frame.
@@ -76,6 +82,7 @@ Renderer::Renderer(const std::string& shaderDir)
 }
 
 Renderer::~Renderer() {
+    glDeleteBuffers(1, &m_instanceBuffer);
     glDeleteVertexArrays(1, &m_emptyVao);
 }
 
@@ -88,6 +95,8 @@ void Renderer::setTerrain(uint32_t seed, const glm::vec3& centre) {
 
 void Renderer::render(const RenderScene& scene, glm::ivec2 framebufferSize, const RenderSettings& settings) {
     m_drawCalls = 0;
+    const glm::mat4 viewProj = scene.projection * scene.view;
+    cullAndUpload(scene, viewProj, settings);
 
     // 1. Shadow pass: draw the scene's depth from the sun into the shadow map.
     updateLightMatrix(scene.shadowFocus);
@@ -100,11 +109,64 @@ void Renderer::render(const RenderScene& scene, glm::ivec2 framebufferSize, cons
     glViewport(0, 0, framebufferSize.x, framebufferSize.y);
     glClear(GL_COLOR_BUFFER_BIT | GL_DEPTH_BUFFER_BIT);
 
-    const glm::mat4 viewProj = scene.projection * scene.view;
     skyPass(scene, viewProj);
     setFrameUniforms(scene, viewProj, settings);
     terrainPass();
     platformPass(scene, viewProj, settings.wireframe);
+    m_stats.drawCalls = m_drawCalls;
+}
+
+void Renderer::ensureInstanceCapacity(size_t count) {
+    if (count <= m_instanceCapacity) {
+        return;
+    }
+    m_instanceCapacity = std::max(count, m_instanceCapacity * 2);
+    glBindBuffer(GL_ARRAY_BUFFER, m_instanceBuffer);
+    glBufferData(GL_ARRAY_BUFFER, m_instanceCapacity * sizeof(InstanceData), nullptr, GL_DYNAMIC_DRAW);
+}
+
+void Renderer::cullAndUpload(const RenderScene& scene, const glm::mat4& viewProj, const RenderSettings& settings) {
+    // Frustum culling: skip anything whose bounding box is entirely outside the view.
+    const Frustum frustum(viewProj);
+    const AABB unitCube{glm::vec3(-1.0f), glm::vec3(1.0f)};
+
+    m_instances.clear();
+    for (const PlatformDraw& p : scene.platforms) { // block 1: every platform (all may cast shadows)
+        m_instances.push_back({p.model, p.color});
+    }
+    for (const PlatformDraw& p : scene.platforms) { // block 2: only the visible ones
+        if (!settings.frustumCulling || frustum.intersects(transformAABB(unitCube, p.model))) {
+            m_instances.push_back({p.model, p.color});
+        }
+    }
+    m_platformCount = scene.platforms.size();
+    m_visibleCount = m_instances.size() - m_platformCount;
+
+    m_modelVisible.assign(scene.models.size(), 1);
+    int modelsDrawn = static_cast<int>(scene.models.size());
+    if (settings.frustumCulling) {
+        modelsDrawn = 0;
+        for (size_t i = 0; i < scene.models.size(); ++i) {
+            const ModelInstance& m = scene.models[i];
+            m_modelVisible[i] = frustum.intersects(transformAABB(m.model->bounds(), m.transform)) ? 1 : 0;
+            modelsDrawn += m_modelVisible[i];
+        }
+    }
+
+    // Upload both blocks in one go. Re-allocating ("orphaning") the buffer first lets the
+    // driver hand us fresh memory instead of waiting for last frame's draws to finish.
+    ensureInstanceCapacity(m_instances.size());
+    glBindBuffer(GL_ARRAY_BUFFER, m_instanceBuffer);
+    glBufferData(GL_ARRAY_BUFFER, m_instanceCapacity * sizeof(InstanceData), nullptr, GL_DYNAMIC_DRAW);
+    if (!m_instances.empty()) {
+        glBufferSubData(GL_ARRAY_BUFFER, 0, m_instances.size() * sizeof(InstanceData), m_instances.data());
+    }
+
+    m_stats = RenderStats{};
+    m_stats.platformsTotal = static_cast<int>(m_platformCount);
+    m_stats.platformsDrawn = static_cast<int>(m_visibleCount);
+    m_stats.modelsTotal = static_cast<int>(scene.models.size());
+    m_stats.modelsDrawn = modelsDrawn;
 }
 
 void Renderer::updateLightMatrix(const glm::vec3& focus) {
@@ -128,12 +190,13 @@ void Renderer::shadowPass(const RenderScene& scene) {
     glCullFace(GL_FRONT);
     m_depth.use();
     m_depth.set("uLightViewProj", m_lightViewProj);
-    for (const PlatformDraw& p : scene.platforms) {
-        m_depth.set("uModel", p.model);
-        m_cube->draw();
+    m_depth.set("uInstanced", true);
+    if (m_platformCount > 0) {
+        m_cube->drawInstanced(static_cast<GLsizei>(m_platformCount), 0); // every platform, one call
         ++m_drawCalls;
     }
-    drawModels(m_depth, scene, true);
+    m_depth.set("uInstanced", false);
+    drawModels(m_depth, scene, true, false);
     glCullFace(GL_BACK);
     glBindFramebuffer(GL_FRAMEBUFFER, 0);
 }
@@ -148,6 +211,7 @@ void Renderer::setFrameUniforms(const RenderScene& scene, const glm::mat4& viewP
     m_lit.set("uShadowsEnabled", settings.shadows);
     m_lit.set("uLandingMarker", settings.landingMarker);
     m_lit.set("uPlayerFeet", scene.playerFeet);
+    m_lit.set("uSaturation", 1.0f); // full colour unless a model asks for less
 
     const int lightCount = static_cast<int>(std::min<size_t>(scene.lights.size(), 8));
     m_lit.set("uPointLightCount", lightCount);
@@ -189,19 +253,26 @@ void Renderer::terrainPass() {
     ++m_drawCalls;
 }
 
-void Renderer::drawModels(const Shader& shader, const RenderScene& scene, bool depthOnly) {
+void Renderer::drawModels(const Shader& shader, const RenderScene& scene, bool depthOnly, bool cull) {
     if (!depthOnly) {
         shader.set("uMaterial", static_cast<int>(MatFlat));
         shader.set("uSpecular", 0.35f);
         shader.set("uShininess", 48.0f);
     }
-    for (const ModelInstance& inst : scene.models) {
+    for (size_t i = 0; i < scene.models.size(); ++i) {
+        const ModelInstance& inst = scene.models[i];
+        if (cull && !m_modelVisible[i]) {
+            continue; // off-screen
+        }
         shader.set("uModel", inst.transform);
+        if (!depthOnly) {
+            shader.set("uSaturation", inst.saturation);
+        }
         // A model is made of parts (one per material), each with its own colours from the .mtl file.
         for (const Model::Part& part : inst.model->parts()) {
             if (!depthOnly) {
                 shader.set("uColor", glm::vec4(part.diffuse * inst.tint, 1.0f));
-                shader.set("uEmissive", part.emissive * inst.tint + inst.extraEmissive);
+                shader.set("uEmissive", part.emissive * inst.tint * inst.glowScale + inst.extraEmissive);
             }
             part.mesh.draw();
             ++m_drawCalls;
@@ -235,14 +306,15 @@ void Renderer::platformPass(const RenderScene& scene, const glm::mat4& viewProj,
     m_lit.set("uMaterial", static_cast<int>(MatStone));
     m_lit.set("uSpecular", 0.08f);
     m_lit.set("uShininess", 16.0f);
-    for (const PlatformDraw& p : scene.platforms) {
-        m_lit.set("uModel", p.model);
-        m_lit.set("uColor", p.color);
-        m_lit.set("uEmissive", p.emissive);
-        m_cube->draw();
+    m_lit.set("uEmissive", glm::vec3(0.0f));
+    m_lit.set("uInstanced", true);
+    if (m_visibleCount > 0) {
+        // Every visible platform in one draw call, reading the second block of the instance buffer.
+        m_cube->drawInstanced(static_cast<GLsizei>(m_visibleCount), static_cast<GLuint>(m_platformCount));
         ++m_drawCalls;
     }
-    drawModels(m_lit, scene, false); // robot, crystals and portal
+    m_lit.set("uInstanced", false);
+    drawModels(m_lit, scene, false, true); // robot, crystals and portal
     if (wireframe) {
         glPolygonMode(GL_FRONT_AND_BACK, GL_FILL);
     }

@@ -59,4 +59,26 @@ void Mesh::draw() const {
     glDrawElements(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr);
 }
 
+void Mesh::drawInstanced(GLsizei instanceCount, GLuint baseInstance) const {
+    glBindVertexArray(m_vao);
+    glDrawElementsInstancedBaseInstance(GL_TRIANGLES, m_indexCount, GL_UNSIGNED_INT, nullptr, instanceCount, baseInstance);
+}
+
+void Mesh::attachInstanceBuffer(GLuint instanceBuffer) const {
+    glBindVertexArray(m_vao);
+    glBindBuffer(GL_ARRAY_BUFFER, instanceBuffer);
+    // A mat4 attribute occupies four consecutive vec4 locations.
+    for (GLuint col = 0; col < 4; ++col) {
+        const GLuint loc = 3 + col;
+        glEnableVertexAttribArray(loc);
+        glVertexAttribPointer(loc, 4, GL_FLOAT, GL_FALSE, sizeof(InstanceData),
+                              reinterpret_cast<void*>(offsetof(InstanceData, model) + sizeof(glm::vec4) * col));
+        glVertexAttribDivisor(loc, 1);
+    }
+    glEnableVertexAttribArray(7);
+    glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, sizeof(InstanceData), reinterpret_cast<void*>(offsetof(InstanceData, color)));
+    glVertexAttribDivisor(7, 1);
+    glBindVertexArray(0);
+}
+
 } // This part of the code is for the namespace sr

@@ -5,6 +5,11 @@
 layout(location = 0) in vec3 aPosition;
 layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUV;
+layout(location = 3) in mat4 aInstanceModel; // platforms: one per instance (uses locations 3, 4, 5, 6)
+layout(location = 7) in vec4 aInstanceColor;
+
+uniform bool uInstanced;                     // true while drawing the platforms
+uniform vec4 uColor;                         // colour for non-instanced draws (models, terrain)
 
 uniform mat4 uModel;
 uniform mat4 uViewProj;
@@ -15,17 +20,20 @@ out VS_OUT {
     vec3 normal;
     vec2 uv;
     vec4 lightSpacePos;
+    vec4 color;
 } vs;
 
 void main() {
-    vec4 world = uModel * vec4(aPosition, 1.0);
+    mat4 model = uInstanced ? aInstanceModel : uModel;
+    vec4 world = model * vec4(aPosition, 1.0);
 
     // Inverse-transpose keeps normals correct under non-uniform scaling
     // (platforms are unit cubes scaled to their size).
-    vs.normal = normalize(mat3(transpose(inverse(uModel))) * aNormal);
+    vs.normal = normalize(mat3(transpose(inverse(model))) * aNormal);
     vs.worldPos = world.xyz;
     vs.uv = aUV;
     vs.lightSpacePos = uLightViewProj * world;
+    vs.color = uInstanced ? aInstanceColor : uColor;
 
     gl_Position = uViewProj * world;
 }

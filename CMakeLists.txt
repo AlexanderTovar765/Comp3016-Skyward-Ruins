@@ -1,5 +1,5 @@
 cmake_minimum_required(VERSION 3.20)
-project(SkywardRuins VERSION 0.4 LANGUAGES C CXX)
+project(SkywardRuins VERSION 1.0 LANGUAGES C CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -11,6 +11,7 @@ endif()
 
 option(SR_FORCE_FETCH "Always download GLFW and Assimp instead of using installed copies" OFF)
 option(SR_BUILD_TESTS "Build the unit tests" ON)
+set(IRRKLANG_ROOT "" CACHE PATH "Path to the irrKlang SDK (the folder containing include/ and lib/). Leave empty to build without sound.")
 
 include(FetchContent)
 
@@ -120,6 +121,8 @@ add_executable(SkywardRuins
     src/gfx/Texture.cpp
     src/gfx/ShadowMap.cpp
     src/gfx/Model.cpp
+    src/audio/Audio.cpp
+    src/app/Hud.cpp
     src/app/Menus.cpp
 )
 target_link_libraries(SkywardRuins PRIVATE sr_core glad glfw ${SR_ASSIMP_TARGET} OpenGL::GL)
@@ -131,6 +134,29 @@ if(MSVC)
     set_target_properties(SkywardRuins PROPERTIES VS_DEBUGGER_WORKING_DIRECTORY "$<TARGET_FILE_DIR:SkywardRuins>")
 else()
     target_compile_options(SkywardRuins PRIVATE -Wall -Wextra)
+endif()
+
+# irrKlang (optional at build time so the project still compiles without the SDK)
+if(IRRKLANG_ROOT)
+    find_path(IRRKLANG_INCLUDE_DIR irrKlang.h PATHS "${IRRKLANG_ROOT}/include" NO_DEFAULT_PATH)
+    find_library(IRRKLANG_LIBRARY NAMES irrKlang IrrKlang
+        PATHS "${IRRKLANG_ROOT}/lib/Winx64-visualStudio" "${IRRKLANG_ROOT}/lib/Win32-visualStudio" "${IRRKLANG_ROOT}/bin/linux-gcc-64"
+        NO_DEFAULT_PATH)
+    if(IRRKLANG_INCLUDE_DIR AND IRRKLANG_LIBRARY)
+        message(STATUS "irrKlang found: ${IRRKLANG_LIBRARY}")
+        target_include_directories(SkywardRuins PRIVATE "${IRRKLANG_INCLUDE_DIR}")
+        target_link_libraries(SkywardRuins PRIVATE "${IRRKLANG_LIBRARY}")
+        target_compile_definitions(SkywardRuins PRIVATE SR_USE_IRRKLANG=1)
+        if(WIN32)
+            file(GLOB IRRKLANG_DLLS "${IRRKLANG_ROOT}/bin/winx64-visualStudio/*.dll")
+            foreach(dll ${IRRKLANG_DLLS})
+                add_custom_command(TARGET SkywardRuins POST_BUILD
+                    COMMAND ${CMAKE_COMMAND} -E copy_if_different "${dll}" "$<TARGET_FILE_DIR:SkywardRuins>")
+            endforeach()
+        endif()
+    else()
+        message(WARNING "IRRKLANG_ROOT set but irrKlang.h / library not found - building without sound")
+    endif()
 endif()
 
 # Copy the shaders next to the executable on every build

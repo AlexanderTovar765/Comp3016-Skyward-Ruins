@@ -78,7 +78,7 @@ void drawInstructions(UiRenderer& ui, float time) {
         {"SPACE", "JUMP (HOLD FOR HIGHER)"},
         {"MOUSE, Q / E", "TURN THE CAMERA"},
         {"SCROLL", "ZOOM"},
-        {"R", "BACK TO THE START"},
+        {"R", "RESTART THE LEVEL"},
         {"N / B", "NEXT / PREVIOUS LEVEL"},
         {"TAB", "FREE THE MOUSE"},
         {"ESC", "BACK TO THE TITLE"},

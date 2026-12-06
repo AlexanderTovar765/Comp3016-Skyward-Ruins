@@ -106,6 +106,20 @@ The game logic (`sr_core`) contains no OpenGL, which is why it can be tested wit
 
 **Smoke test:** `SkywardRuins --smoke-test 300 --screenshot out.bmp` plays scripted input, saves the last frame and prints the draw calls and culling counts, so the whole pipeline (window, shaders, Assimp, rendering) is checked end to end. Debug builds also report OpenGL errors through `KHR_debug`.
 
+## Playtesting
+
+Playtesting runs in rounds. Each round tests one tagged build, records the results, and leads to fixes committed as `Playtest N fixes: …`. Problems found are tracked as GitHub issues labelled `playtest`.
+
+| Document | Purpose |
+|---|---|
+| [Playtest plan](docs/playtesting/playtest-plan.md) | Goals, session steps (about 15 minutes per tester) and what to record |
+| [Feedback form](docs/playtesting/feedback-form.md) | 13 rating questions (1–5), difficulty, and 5 open questions |
+| [Round 1 results](docs/playtesting/round-1-results.md) | Ratings, times and falls, findings and the changes made |
+
+| Round | When | Build | Testers | Status |
+|---|---|---|---|---|
+| 1 | Week of 7 Dec 2026 | *(tag)* | | Planned |
+
 ## Project layout
 
 ```

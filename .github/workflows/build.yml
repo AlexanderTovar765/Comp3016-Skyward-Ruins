@@ -1,0 +1,59 @@
+# Builds Skyward Ruins and runs its tests on every push, on Windows (Visual Studio,
+# the same compiler as the lab PCs) and on Linux. The Linux job also runs the game
+# itself for 120 frames under a virtual display and keeps the last frame as a
+# screenshot you can download from the run's page (Actions tab -> the run -> Artifacts).
+
+name: Build and test
+
+on:
+  push:
+  pull_request:
+  workflow_dispatch: # lets you start a run by hand from the Actions tab
+
+jobs:
+  windows:
+    name: Windows (Visual Studio)
+    runs-on: windows-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # GLFW and Assimp are downloaded as zips by CMake (no Git needed), exactly as on a lab PC.
+      - name: Configure
+        run: cmake -S . -B build -A x64
+
+      - name: Build
+        run: cmake --build build --config Release --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir build -C Release --output-on-failure
+
+  linux:
+    name: Linux (GCC) + smoke test
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      # Installed GLFW and Assimp are used instead of downloading them; Mesa provides
+      # OpenGL 4.5 in software, and Xvfb a virtual screen, so the game can really run.
+      - name: Install libraries
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y libglfw3-dev libassimp-dev xvfb libgl1-mesa-dri
+
+      - name: Configure
+        run: cmake -S . -B build -DCMAKE_BUILD_TYPE=Release
+
+      - name: Build
+        run: cmake --build build --parallel
+
+      - name: Unit tests
+        run: ctest --test-dir build --output-on-failure
+
+      - name: Smoke test (run the game for 120 frames)
+        run: xvfb-run -a -s "-screen 0 1280x720x24" ./build/SkywardRuins --seed 1 --smoke-test 120 --screenshot smoke-test.bmp
+
+      - name: Keep the screenshot
+        uses: actions/upload-artifact@v4
+        with:
+          name: smoke-test-screenshot
+          path: smoke-test.bmp

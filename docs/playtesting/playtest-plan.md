@@ -38,8 +38,9 @@ Copy this table for each tester:
 
 | Tester | Seed | Finished? | Time (from the level-complete screen) | Falls | Where they fell / got stuck | Help given? | Bugs seen | Notable quotes |
 |---|---|---|---|---|---|---|---|---|
-| T1 | 1 | | | | | | | |
-| T1 | | | | | | | | |
+| T1 | 1-10 | 10 Levels | 24 Sec LVL1 | 6 Overall | Test falls, no stuck | None | None | "Bit repetitive" |
+| T2 | 1-7 | 7 Levels | 49 Sec LVL1 | 8 Overall | Test falls, no stuck | None | Texture moves on moving block | "I like how the robot squishes when you bounce" |
+| T3 | 1-9 | 9 Levels | 30.5 Sec LVL1 | None | N/A | None | Texture moves on moving block | "Is the stone supposed with the block or not" |
 
 ## After the round
 

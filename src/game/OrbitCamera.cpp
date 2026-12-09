@@ -14,7 +14,7 @@ void OrbitCamera::addInput(float deltaYaw, float deltaPitch, float deltaZoom) {
 }
 
 void OrbitCamera::follow(const glm::vec3& target, float dt) {
-    // Exponential smoothing: the same feel at 30 fps or 300 fps.
+    // This part of the code is for exponential smoothing: the same feel at 30 fps or 300 fps.
     const float t = 1.0f - std::exp(-10.0f * dt);
     m_target = glm::mix(m_target, target, t);
 }
@@ -39,8 +39,8 @@ glm::mat4 OrbitCamera::projection(float aspect) const {
 }
 
 float OrbitCamera::yawLookingAlong(const glm::vec3& direction) {
-    // At yaw 0 the camera looks towards -Z; its forward direction is (-sin yaw, 0, -cos yaw).
+    // This part of the code sets at yaw 0 the camera looks towards -Z; its forward direction is (-sin yaw, 0, -cos yaw).
     return std::atan2(-direction.x, -direction.z);
 }
 
-} // namespace sr
+} // This part of the code is for namespace sr

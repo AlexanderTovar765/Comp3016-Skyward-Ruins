@@ -32,8 +32,8 @@ void main() {
 
     float up = clamp(dir.y, -1.0, 1.0);
     vec3 color = mix(uHorizonColor, uZenithColor, pow(max(up, 0.0), 0.6));
-    // Below the horizon: fade into a deep blue haze so the open void reads as height.
-    color = mix(color, vec3(0.10, 0.18, 0.36), smoothstep(0.0, -0.6, up));
+    // Below the horizon: a pale, cloudy haze that blends into the sea of clouds.
+    color = mix(color, vec3(0.78, 0.84, 0.95), smoothstep(0.0, -0.25, up));
 
     float sun = max(dot(dir, normalize(uSunDir)), 0.0);
     color += vec3(1.0, 0.85, 0.6) * (pow(sun, 900.0) * 6.0 + pow(sun, 12.0) * 0.25);

@@ -7,6 +7,7 @@ layout(location = 1) in vec3 aNormal;
 layout(location = 2) in vec2 aUV;
 layout(location = 3) in mat4 aInstanceModel; // platforms: one per instance (uses locations 3, 4, 5, 6)
 layout(location = 7) in vec4 aInstanceColor;
+layout(location = 8) in vec4 aInstanceExtra; // xyz = resting centre, w = surface look
 
 uniform bool uInstanced;                     // true while drawing the platforms
 uniform vec4 uColor;                         // colour for non-instanced draws (models, terrain)
@@ -21,6 +22,8 @@ out VS_OUT {
     vec2 uv;
     vec4 lightSpacePos;
     vec4 color;
+    vec3 texPos;        // position used for texturing: fixed to the platform, even while it moves
+    flat float surface; // 0 = stone, 1 = cloud, 2 = ice
 } vs;
 
 void main() {
@@ -34,6 +37,10 @@ void main() {
     vs.uv = aUV;
     vs.lightSpacePos = uLightViewProj * world;
     vs.color = uInstanced ? aInstanceColor : uColor;
+    // Texture with the position the vertex would have if the platform were at rest.
+    // Using the plain world position made textures slide across moving platforms.
+    vs.texPos = uInstanced ? world.xyz - model[3].xyz + aInstanceExtra.xyz : world.xyz;
+    vs.surface = uInstanced ? aInstanceExtra.w : 0.0;
 
     gl_Position = uViewProj * world;
 }

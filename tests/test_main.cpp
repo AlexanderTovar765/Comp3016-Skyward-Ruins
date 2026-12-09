@@ -12,6 +12,8 @@
 #include "game/Physics.h"
 #include "game/Player.h"
 #include "game/Primitives.h"
+#include "game/HighScores.h"
+#include "game/RunState.h"
 #include "util/Noise.h"
 #include "util/PixelFont.h"
 #include "util/ProceduralTextures.h"
@@ -19,6 +21,7 @@
 #include <glm/gtc/matrix_transform.hpp>
 
 #include <cmath>
+#include <fstream>
 #include <algorithm>
 #include <cstdio>
 #include <functional>
@@ -104,21 +107,36 @@ TEST(generation_is_deterministic) {
         same = a.platforms[i].centre == b.platforms[i].centre;
     }
     CHECK(same);
-    CHECK(a.platforms.back().centre != c.platforms.back().centre);
+    CHECK(a.goal().centre != c.goal().centre);
 }
 
 TEST(every_generated_jump_is_reachable) {
+    // Every jump along the main path, on every level type mix (levels 1-6), and every
+    // jump on a bonus side path in both directions (the player has to come back).
     const JumpPhysics phys;
     const LevelGenerator gen{phys};
     int bad = 0;
-    for (uint32_t seed = 1; seed <= 500; ++seed) {
-        const LevelDesc level = gen.generate(seed);
-        for (size_t i = 1; i < level.platforms.size(); ++i) {
-            if (!LevelGenerator::isJumpReachable(level.platforms[i - 1], level.platforms[i], phys, 0.75f)) {
-                if (bad < 5) {
-                    std::printf("    unreachable: seed %u, platform %zu\n", seed, i);
-                }
-                ++bad;
+    const auto check = [&](const PlatformDesc& from, const PlatformDesc& to, uint32_t seed, int level, size_t i) {
+        if (!LevelGenerator::isJumpReachable(from, to, phys, 0.75f)) {
+            if (bad < 5) {
+                std::printf("    unreachable: level %d, seed %u, platform %zu\n", level, seed, i);
+            }
+            ++bad;
+        }
+    };
+    for (int levelNumber = 1; levelNumber <= 6; ++levelNumber) {
+        for (uint32_t seed = 1; seed <= (levelNumber == 1 ? 500u : 150u); ++seed) {
+            const LevelDesc level = gen.generate(seed, levelNumber);
+            for (int i = 1; i < level.pathCount; ++i) {
+                check(level.platforms[i - 1], level.platforms[i], seed, levelNumber, static_cast<size_t>(i));
+            }
+            for (size_t i = static_cast<size_t>(level.pathCount); i < level.platforms.size(); ++i) {
+                const PlatformDesc& p = level.platforms[i];
+                const PlatformDesc& prev = i == static_cast<size_t>(level.pathCount)
+                                               ? level.platforms[static_cast<size_t>(p.branchFrom)]
+                                               : level.platforms[i - 1];
+                check(prev, p, seed, levelNumber, i);
+                check(p, prev, seed, levelNumber, i);
             }
         }
     }
@@ -129,7 +147,7 @@ TEST(generated_platforms_do_not_overlap) {
     const LevelGenerator gen{JumpPhysics{}};
     int overlaps = 0;
     for (uint32_t seed = 1; seed <= 500; ++seed) {
-        const LevelDesc level = gen.generate(seed);
+        const LevelDesc level = gen.generate(seed, 1 + static_cast<int>(seed % 6)); // levels 1-6, branches included
         for (size_t i = 0; i < level.platforms.size(); ++i) {
             for (size_t j = i + 1; j < level.platforms.size(); ++j) {
                 if (level.platforms[i].sweptBounds().intersects(level.platforms[j].sweptBounds())) {
@@ -145,9 +163,10 @@ TEST(level_structure_is_valid) {
     const LevelGenerator gen{JumpPhysics{}};
     for (uint32_t seed = 1; seed <= 100; ++seed) {
         const LevelDesc level = gen.generate(seed);
-        CHECK(static_cast<int>(level.platforms.size()) == gen.settings().platformCount);
+        CHECK(level.pathCount == gen.settings().platformCount);
         CHECK(level.platforms.front().type == PlatformType::Start);
-        CHECK(level.platforms.back().type == PlatformType::Goal);
+        CHECK(level.goal().type == PlatformType::Goal);
+        CHECK(level.hearts.size() == (level.hasBranch() ? 1u : 0u));
         CHECK(static_cast<int>(level.crystals.size()) >= gen.settings().minCrystals);
         for (const PlatformDesc& p : level.platforms) {
             CHECK(p.centre.y - p.halfExtents.y > level.killHeight);
@@ -448,7 +467,7 @@ TEST(portal_stands_on_the_goal_platform) {
     const LevelGenerator gen{JumpPhysics{}};
     for (uint32_t seed = 1; seed <= 50; ++seed) {
         Level level(gen.generate(seed));
-        const PlatformDesc& goal = level.desc().platforms.back();
+        const PlatformDesc& goal = level.desc().goal();
         const glm::vec3 portal = level.portalPosition();
         CHECK(goal.bounds().expanded({0, 0, 0}).contains({portal.x, goal.centre.y, portal.z}));
         CHECK(portal.y > goal.top());
@@ -465,13 +484,16 @@ TEST(every_crystal_can_be_reached) {
     const float maxAbove = phys.apexHeight(phys.jumpSpeed) + playerCentreHeight + pickupRadius;
     int unreachable = 0;
     for (uint32_t seed = 1; seed <= 300; ++seed) {
-        const LevelDesc level = gen.generate(seed);
+        const LevelDesc level = gen.generate(seed, 1 + static_cast<int>(seed % 6));
         for (const glm::vec3& c : level.crystals) {
             bool ok = false;
             for (const PlatformDesc& p : level.platforms) {
                 const AABB point{c, c};
                 const float above = c.y - p.top();
-                if (p.type != PlatformType::Moving && horizontalGap(p.bounds(), point) <= 3.0f &&
+                // Only platforms that stay put count (not moving, lifts, crumbling or cloud ones).
+                const bool staysPut = p.type == PlatformType::Start || p.type == PlatformType::Normal ||
+                                      p.type == PlatformType::Goal || p.type == PlatformType::Ice;
+                if (staysPut && horizontalGap(p.bounds(), point) <= 3.0f &&
                     above >= 0.0f && above <= maxAbove) {
                     ok = true;
                     break;
@@ -486,7 +508,7 @@ TEST(every_crystal_can_be_reached) {
 // ---------------------------------------------------------------- Menus: pixel font
 
 TEST(pixel_font_glyphs_are_well_formed) {
-    const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+/!?()<>'*";
+    const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+=/!?()<>'*&";
     for (char c : chars) {
         const char* const* rows = pixelfont::glyph(c);
         CHECK(rows != nullptr);
@@ -593,6 +615,288 @@ TEST(frustum_keeps_boxes_that_straddle_an_edge) {
     const Frustum f(cam.projection(16.0f / 9.0f) * cam.view());
     // A long platform reaching from off-screen into view must not be culled.
     CHECK(f.intersects(AABB{{-300.0f, -1.0f, -12.0f}, {0.0f, 1.0f, -8.0f}}));
+}
+
+// ---------------------------------------------------------------- Playtest round 1 fixes
+
+TEST(camera_faces_along_the_path_after_restart) {
+    // The camera's yaw for a direction must make the camera look that way, from behind the player.
+    for (const glm::vec3 dir : {glm::vec3(0, 0, -1), glm::vec3(1, 0, 0), glm::vec3(-0.6f, 0, 0.8f), glm::vec3(0.3f, 2, -0.4f)}) {
+        const float yaw = OrbitCamera::yawLookingAlong(dir);
+        const glm::vec3 forward(-std::sin(yaw), 0.0f, -std::cos(yaw));
+        const glm::vec3 flat = glm::normalize(glm::vec3(dir.x, 0.0f, dir.z));
+        CHECK(glm::dot(forward, flat) > 0.999f);
+        OrbitCamera cam;
+        cam.setYaw(yaw);
+        cam.snapTo(glm::vec3(0.0f));
+        CHECK(glm::dot(cam.position(), flat) < 0.0f); // behind the player
+    }
+}
+
+TEST(run_has_three_lives_and_scores_levels_cleared) {
+    RunState run;
+    run.newRun();
+    CHECK(run.lives() == 3);
+    CHECK(run.score() == 0);
+    CHECK(run.levelNumber() == 1);
+    CHECK(!run.loseLife());
+    CHECK(run.gainLife());          // extra-life heart
+    CHECK(run.lives() == 3);
+    CHECK(run.gainLife() && run.gainLife());
+    CHECK(!run.gainLife());         // capped at the maximum
+    CHECK(run.lives() == RunState::kMaxLives);
+    run.levelCleared();
+    run.levelCleared();
+    CHECK(run.score() == 2);
+    CHECK(run.levelNumber() == 3);
+    int falls = 0;
+    while (!run.loseLife()) {
+        ++falls;
+    }
+    CHECK(falls == RunState::kMaxLives - 1);
+    CHECK(run.isOver());
+    run.newRun();                   // a new run keeps the best score
+    CHECK(run.lives() == 3 && run.score() == 0 && run.best() == 2);
+    run.levelCleared();
+    CHECK(run.best() == 2);
+}
+
+TEST(new_platform_types_appear_level_by_level) {
+    const LevelGenerator gen{JumpPhysics{}};
+    const PlatformType later[] = {PlatformType::Crumbling, PlatformType::Lift, PlatformType::Cloud, PlatformType::Ice};
+    for (int levelNumber = 1; levelNumber <= 6; ++levelNumber) {
+        int tooEarly = 0;
+        int introMissing = 0;
+        for (uint32_t seed = 1; seed <= 100; ++seed) {
+            const LevelDesc level = gen.generate(seed, levelNumber);
+            for (PlatformType t : later) {
+                const auto count = std::count_if(level.platforms.begin(), level.platforms.end(),
+                                                 [&](const PlatformDesc& p) { return p.type == t; });
+                if (unlockLevel(t) > levelNumber && count > 0) ++tooEarly;
+                if (unlockLevel(t) == levelNumber && count == 0) ++introMissing; // a new type always shows up
+            }
+        }
+        CHECK(tooEarly == 0);
+        CHECK(introMissing == 0);
+    }
+    // Later levels are longer, up to a limit.
+    CHECK(gen.platformCountFor(2) > gen.platformCountFor(1));
+    CHECK(gen.platformCountFor(50) == gen.platformCountFor(5));
+    CHECK(gen.generate(7, 3).pathCount == gen.platformCountFor(3));
+}
+
+TEST(bonus_paths_lead_to_an_extra_life) {
+    const LevelGenerator gen{JumpPhysics{}};
+    int withBranch = 0;
+    for (uint32_t seed = 1; seed <= 200; ++seed) {
+        const LevelDesc level = gen.generate(seed, 1 + static_cast<int>(seed % 5));
+        if (!level.hasBranch()) {
+            CHECK(level.hearts.empty());
+            continue;
+        }
+        ++withBranch;
+        CHECK(level.hearts.size() == 1u);
+        const int branchLength = static_cast<int>(level.platforms.size()) - level.pathCount;
+        CHECK(branchLength >= 2 && branchLength <= 3);
+        const PlatformDesc& end = level.platforms.back();
+        CHECK(end.branchFrom > 0 && end.branchFrom < level.goalIndex());
+        // The heart floats just above the end of the side path, not on the main path.
+        const glm::vec3 h = level.hearts[0];
+        CHECK(end.bounds().expanded({0, 2, 0}).contains(h));
+        CHECK(h.y > end.top());
+    }
+    // "Once in a while": some levels, not all.
+    CHECK(withBranch > 40 && withBranch < 160);
+}
+
+namespace {
+LevelDesc singlePlatform(PlatformType type) {
+    LevelDesc d;
+    PlatformDesc start;
+    start.type = PlatformType::Start;
+    start.centre = {0, -0.5f, 0};
+    start.halfExtents = {2, 0.5f, 2};
+    PlatformDesc p;
+    p.type = type;
+    p.centre = {0, -0.5f, -8};
+    p.halfExtents = {1.3f, 0.4f, 1.3f};
+    PlatformDesc goal = start;
+    goal.type = PlatformType::Goal;
+    goal.centre = {0, -0.5f, -16};
+    d.platforms = {start, p, goal};
+    d.pathCount = 3;
+    return d;
+}
+} // namespace
+
+TEST(crumbling_platform_falls_then_comes_back) {
+    Level level(singlePlatform(PlatformType::Crumbling));
+    const float dt = 1.0f / 120.0f;
+    const glm::vec3 rest = level.desc().platforms[1].centre;
+    for (int i = 0; i < 240; ++i) level.update(dt); // untouched: stays solid and still
+    CHECK(level.isSolid(1));
+    CHECK(level.standOn(1));
+    CHECK(!level.standOn(1));                       // only starts once
+    CHECK(!level.standOn(0));                       // ordinary platforms never crumble
+    float t = 0.0f;
+    while (t < Level::kCrumbleShakeTime - 0.05f) { level.update(dt); t += dt; }
+    CHECK(level.isSolid(1));                        // still standing while it shakes
+    CHECK(level.platformWarning(1) > 0.5f);
+    while (t < Level::kCrumbleShakeTime + 0.3f) { level.update(dt); t += dt; }
+    CHECK(!level.isSolid(1));                       // fallen: can't be stood on
+    CHECK(level.colliders()[1].max.y < -1000.0f);
+    CHECK(level.platformCentre(1, 1.0f).y < rest.y - 0.3f);
+    while (t < Level::kCrumbleShakeTime + Level::kCrumbleFallTime + Level::kCrumbleReturnTime + 0.1f) {
+        level.update(dt);
+        t += dt;
+    }
+    CHECK(level.isSolid(1));                        // back where it was
+    CHECK(glm::length(level.colliders()[1].centre() - rest) < 1e-4f);
+    CHECK_NEAR(level.platformScale(1), 1.0f, 1e-5f);
+}
+
+TEST(cloud_platform_vanishes_and_returns_on_a_cycle) {
+    Level level(singlePlatform(PlatformType::Cloud));
+    const float dt = 1.0f / 120.0f;
+    int solidSteps = 0, steps = 0, warnedBeforeVanishing = 0, vanishings = 0;
+    bool wasSolid = true;
+    float lastWarning = 0.0f;
+    for (float t = 0.0f; t < Level::kCloudPeriod * 4.0f; t += dt) {
+        level.update(dt);
+        ++steps;
+        const bool solid = level.isSolid(1);
+        solidSteps += solid ? 1 : 0;
+        if (wasSolid && !solid) {
+            ++vanishings;
+            warnedBeforeVanishing += lastWarning > 0.0f ? 1 : 0;
+        }
+        if (solid) {
+            CHECK(level.colliders()[1].max.y > -1.0f);
+            lastWarning = std::max(lastWarning * 0.99f, level.platformWarning(1));
+        } else {
+            CHECK(level.platformScale(1) < 0.7f);   // what you see matches what you can stand on
+            lastWarning = 0.0f;
+        }
+        wasSolid = solid;
+    }
+    CHECK(vanishings == 4);
+    CHECK(warnedBeforeVanishing == vanishings);     // it always flickers first
+    const float solidShare = static_cast<float>(solidSteps) / static_cast<float>(steps);
+    CHECK(solidShare > 0.6f && solidShare < 0.75f);
+}
+
+TEST(lift_counts_as_reachable_at_its_best_height) {
+    const JumpPhysics phys;
+    PlatformDesc from;
+    from.centre = {0, -0.5f, 0};
+    from.halfExtents = {1, 0.5f, 1};
+    PlatformDesc lift;
+    lift.type = PlatformType::Lift;
+    lift.halfExtents = {1.3f, 0.35f, 1.3f};
+    lift.moveAxis = {0, 1, 0};
+    lift.moveAmplitude = 1.5f;
+    // Its middle height is too high to jump to, but it sinks to within reach.
+    const float tooHigh = phys.apexHeight(phys.jumpSpeed) + 0.5f;
+    lift.centre = {0, tooHigh - lift.halfExtents.y, -4.0f};
+    PlatformDesc normal = lift;
+    normal.type = PlatformType::Normal;
+    normal.moveAmplitude = 0.0f;
+    CHECK(!LevelGenerator::isJumpReachable(from, normal, phys, 1.0f));
+    CHECK(LevelGenerator::isJumpReachable(from, lift, phys, 1.0f));
+    // And lifts really move up and down.
+    LevelDesc d = singlePlatform(PlatformType::Lift);
+    d.platforms[1].moveAxis = {0, 1, 0};
+    d.platforms[1].moveAmplitude = 1.5f;
+    d.platforms[1].moveSpeed = 1.0f;
+    Level level(d);
+    float lo = 1e9f, hi = -1e9f;
+    for (int i = 0; i < 900; ++i) {
+        level.update(1.0f / 120.0f);
+        lo = std::min(lo, level.colliders()[1].centre().y);
+        hi = std::max(hi, level.colliders()[1].centre().y);
+    }
+    CHECK_NEAR(hi - lo, 3.0f, 0.05f);
+}
+
+TEST(ice_is_slippery) {
+    // Run forward, then let go: on ice the player takes longer to speed up and slides further.
+    const JumpPhysics phys;
+    const auto world = flatGround();
+    const std::vector<glm::vec3> deltas(1, glm::vec3(0.0f));
+    float speedAfterQuarterSecond[2] = {0, 0}, slide[2] = {0, 0};
+    for (int k = 0; k < 2; ++k) {
+        Player player(phys);
+        player.reset({0, 0, 0});
+        settle(player, world);
+        PlayerInput in;
+        in.traction = k == 0 ? 1.0f : 0.12f;
+        in.move = {0, 1};
+        for (int i = 0; i < 30; ++i) player.update(1.0f / 120.0f, in, world, deltas);
+        speedAfterQuarterSecond[k] = glm::length(glm::vec2(player.velocity().x, player.velocity().z));
+        for (int i = 0; i < 240; ++i) player.update(1.0f / 120.0f, in, world, deltas); // full speed
+        in.move = {0, 0};
+        const float before = player.centre().z;
+        for (int i = 0; i < 360; ++i) player.update(1.0f / 120.0f, in, world, deltas);
+        slide[k] = std::abs(player.centre().z - before);
+    }
+    CHECK(speedAfterQuarterSecond[1] < speedAfterQuarterSecond[0] * 0.5f);
+    CHECK(slide[1] > slide[0] * 3.0f);
+}
+
+TEST(high_score_table_keeps_the_top_ten_in_order) {
+    HighScoreTable table;
+    CHECK(!table.qualifies(0));                 // clearing no levels never makes the table
+    CHECK(table.qualifies(1));
+    CHECK(table.insert("ann", 3) == 0);
+    CHECK(table.insert("BOB", 5) == 0);         // higher goes above
+    CHECK(table.insert("CAT", 3) == 2);         // a tie goes below the earlier score
+    CHECK(table.entries()[0].initials == "BOB");
+    CHECK(table.entries()[1].initials == "ANN"); // typed lower case, stored as capitals
+    CHECK(table.best() == 5);
+    for (int i = 0; i < 20; ++i) {
+        table.insert("Z" + std::to_string(i % 10), 1 + i % 4);
+    }
+    CHECK(static_cast<int>(table.entries().size()) == HighScoreTable::kMaxEntries);
+    for (size_t i = 1; i < table.entries().size(); ++i) {
+        CHECK(table.entries()[i - 1].score >= table.entries()[i].score);
+    }
+    const int lowest = table.entries().back().score;
+    CHECK(!table.qualifies(lowest));            // a full table needs a better score than the lowest
+    CHECK(table.insert("NOP", lowest) == -1);
+    CHECK(table.qualifies(lowest + 1));
+    CHECK(HighScoreTable::clean("a-b c!d") == "ABC");
+    CHECK(HighScoreTable::clean("x7") == "X7");
+}
+
+TEST(high_scores_survive_saving_and_loading) {
+    const std::string path = "sr_test_highscores.txt";
+    std::remove(path.c_str());
+    HighScoreTable empty;
+    CHECK(empty.load(path));                    // no file yet: fine, just empty
+    CHECK(empty.entries().empty());
+
+    HighScoreTable table;
+    table.insert("ZOE", 7);
+    table.insert("AAA", 2);
+    table.insert("B4D", 4);
+    CHECK(table.save(path));
+    HighScoreTable loaded;
+    CHECK(loaded.load(path));
+    CHECK(loaded.entries().size() == 3u);
+    CHECK(loaded.entries()[0].initials == "ZOE" && loaded.entries()[0].score == 7);
+    CHECK(loaded.entries()[1].initials == "B4D" && loaded.entries()[1].score == 4);
+    CHECK(loaded.entries()[2].initials == "AAA" && loaded.entries()[2].score == 2);
+
+    // A damaged file: bad lines are skipped, good ones kept.
+    {
+        std::ofstream f(path, std::ios::trunc);
+        f << "QQQ 5\nnonsense\n 9\nZZZ -3\nab 2\n";
+    }
+    CHECK(loaded.load(path));
+    CHECK(loaded.entries().size() == 2u);
+    CHECK(loaded.entries()[0].initials == "QQQ");
+    CHECK(loaded.entries()[1].initials == "AB" && loaded.entries()[1].score == 2);
+    std::remove(path.c_str());
 }
 
 } // This part of the code is for the namespace

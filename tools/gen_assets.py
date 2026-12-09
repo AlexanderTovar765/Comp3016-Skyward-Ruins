@@ -7,6 +7,7 @@ Writes:
   assets/models/player.obj|.mtl   small robot explorer (faces +Z, feet at y = 0)
   assets/models/crystal.obj|.mtl  hexagonal bipyramid collectable
   assets/models/portal.obj|.mtl   exit portal ring with a glowing core
+  assets/models/heart.obj|.mtl    extra-life pick-up (playtest round 1)
   assets/sounds/*.wav             synthesised 16-bit mono sound effects
 """
 
@@ -154,6 +155,30 @@ def make_portal():
     })
 
 
+def make_heart():
+    """A puffy heart: the classic heart curve, extruded and bevelled. Faces +Z."""
+    o = ObjBuilder()
+    o.material("heart")
+    n, depth, scale = 48, 0.16, 0.034
+    outline = []
+    for i in range(n):
+        t = 2 * math.pi * i / n
+        x = 16 * math.sin(t) ** 3
+        y = 13 * math.cos(t) - 5 * math.cos(2 * t) - 2 * math.cos(3 * t) - math.cos(4 * t)
+        outline.append((x * scale, (y + 1.0) * scale))
+    centre_front = (0.0, 0.0, depth * 1.6)  # the faces bulge out towards the centre
+    centre_back = (0.0, 0.0, -depth * 1.6)
+    for i in range(n):
+        (x0, y0), (x1, y1) = outline[i], outline[(i + 1) % n]
+        f0, f1 = (x0, y0, depth), (x1, y1, depth)
+        b0, b1 = (x0, y0, -depth), (x1, y1, -depth)
+        # The outline runs clockwise seen from the front, so these windings face outwards.
+        o.tri(centre_front, f1, f0)
+        o.tri(centre_back, b0, b1)
+        o.quad(f0, f1, b1, b0)
+    o.save("heart", {"heart": ((1.00, 0.25, 0.35), (0.45, 0.05, 0.10))})
+
+
 # --------------------------------------------------------------------------- WAV synthesis
 
 RATE = 22050
@@ -238,6 +263,7 @@ def main():
     make_player()
     make_crystal()
     make_portal()
+    make_heart()
 
     save_wav("jump.wav", sweep(320, 720, 0.16, square))
     save_wav("land.wav", noise_burst(0.12, 0.08, seed=2))
@@ -247,6 +273,10 @@ def main():
     save_wav("portal.wav", notes([523, 659, 784, 1047, 1319], 0.08, overlap=3.0))
     save_wav("win.wav", notes([523, 659, 784, 1047, 784, 1047, 1319, 1568], 0.11, overlap=2.0))
     save_wav("wind_loop.wav", wind_loop())
+    # Added after playtest round 1
+    save_wav("extra_life.wav", notes([659, 880, 1319, 1760], 0.07, overlap=2.5))
+    save_wav("crumble.wav", noise_burst(0.45, 0.05, seed=5))
+    save_wav("game_over.wav", notes([523, 466, 392, 311, 262], 0.16, overlap=1.5))
 
 
 if __name__ == "__main__":

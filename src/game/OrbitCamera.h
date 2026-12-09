@@ -22,6 +22,10 @@ public:
     float distance() const { return m_distance; }
     void setYaw(float yaw) { m_yaw = yaw; }
 
+    // The yaw that puts the camera behind the player looking along `direction`
+    // (only x and z are used). Used to face the way forward after a restart or a fall.
+    static float yawLookingAlong(const glm::vec3& direction);
+
     float nearPlane = 0.1f;
     float farPlane = 900.0f;
     float fovDegrees = 60.0f;

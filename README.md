@@ -4,16 +4,22 @@
 
 A procedurally generated 3D platformer in C++17 and **OpenGL 4.5 (core profile)**, built for COMP3016 Immersive Game Technologies.
 
-**All milestones complete (5 of 5).**
-A winding path of floating platforms is generated from a seed and drawn under a procedural sky. You control a small robot explorer and run and jump along the path. Blue platforms swing from side to side and carry you with them; orange bounce pads launch you up to higher platforms. Falling off sends you back to the last platform you stood on. Collect every cyan crystal to open the exit portal on the purple platform, then step into it to complete the level. The HUD shows your crystals, time and falls. The platforms are textured stone and cast real-time shadows, and a procedural landscape stretches out far below. Sound effects and wind ambience play through irrKlang.
+**All milestones complete (5 of 5). Playtest round 1 done and its feedback acted on.**
+A winding path of floating ruins is generated from a seed, high above a procedural sea of clouds. You control a small robot explorer and run and jump along the path. Blue platforms swing from side to side and carry you with them; orange bounce pads launch you up to higher platforms. Collect every cyan crystal to open the exit portal on the purple platform, then step into it to complete the level.
+
+You have **3 lives**: each fall costs one and sends you back to the last platform you stood on, and losing the last one is game over. Your **score is the number of levels you clear**. Each level is a little longer than the last, and every level from 2 to 5 brings in a **new kind of platform**: crumbling platforms, lifts, cloud platforms that vanish for a moment, and slippery ice. Now and then a **side path** branches off to an **extra life**. If your score makes the **high-score table**, you type three initials at game over and your score is saved for next time. The HUD shows your crystals, lives, time, level and score. The platforms cast real-time shadows, and sound effects and wind ambience play through irrKlang.
 
 The game opens on a **title screen**, then an **instructions screen** (goal, controls and a colour key), then the game. Esc goes back a screen, and quits from the title.
 
-| Title | Instructions | Open portal | Level complete |
-|---|---|---|---|
-| ![title](docs/title.png) | ![instructions](docs/instructions.png) | ![open portal](docs/portal.png) | ![level complete](docs/level-complete.png) |
+| Title | Instructions | Open portal | Level complete | New high score | High scores |
+|---|---|---|---|---|---|
+| ![title](docs/title.png) | ![instructions](docs/instructions.png) | ![open portal](docs/portal.png) | ![level complete](docs/level-complete.png) | ![entering initials](docs/high-score-entry.png) | ![high-score table](docs/game-over.png) |
 
 ![screenshot](docs/screenshot.png)
+
+*The four platform types added after playtest round 1, each from the level it first appears on: crumbling (level 2), lift (3), cloud (4) and ice (5).*
+
+![new platform types](docs/new-platforms.png)
 
 ## Controls
 
@@ -26,8 +32,11 @@ The game opens on a **title screen**, then an **instructions screen** (goal, con
 | Free / capture the mouse | Tab |
 | Back to the title screen | Esc (Esc again on the title quits) |
 | Continue on a menu | Enter or Space (or Start / A) |
-| Restart the level | R |
-| Next / previous seed | N / B (Enter after completing a level) |
+| Restart the level (lives are kept) | R |
+| Next level, after completing one | Enter |
+| New high score: type your initials | A–Z / 0–9, Backspace to fix, Enter to save |
+| Play again, after game over | Enter (or R) |
+| Change seed without changing level (practice) | N / B |
 | Free-fly debug camera | F2 (then WASD to fly, E / Q up / down, Shift faster) |
 | Wireframe | F1 |
 | Shadows on / off | F3 |
@@ -75,7 +84,21 @@ The game opens on a **title screen**, then an **instructions screen** (goal, con
 | **Squash & stretch** *(milestone 5)* | `app/App` | The robot stretches on take-off and squashes on landing (more for harder landings), then springs back |
 | **Locked / open portal** *(milestone 5)* | `shaders/lit.frag` | A locked portal is drawn nearly grey (`uSaturation`) with its glow off, so its state reads at a glance |
 
-Platform colours show their type: green = start, sand = normal, blue = moving, orange = bounce pad, purple = goal.
+### Added after playtest round 1
+
+| Feature | Where | Notes |
+|---|---|---|
+| **Camera faces forward after a restart or fall** | `App::faceForward`, `OrbitCamera::yawLookingAlong` | The player and camera both turn towards the next platform (or back to the main path from the end of a side path). Also done when entering the game from the menus |
+| **Lives, score and game over** | `game/RunState`, `app/Hud` | 3 lives (at most 5). A fall costs a life; the last one ends the run. The score is the number of levels cleared, with the best score kept for the session. The HUD shows hearts, the level and the score, with "2 LIVES LEFT" / "+1 LIFE" messages |
+| **New platform types, one per level** | `game/LevelGenerator`, `game/Level` | Level 2 crumbling platforms (shake for 0.6 s once stood on, fall, come back 2.4 s later); level 3 lifts (move up and down); level 4 cloud platforms (solid for 3.2 s of every 5, flicker for a second before vanishing); level 5 ice (12% grip, so you slide). A new type is guaranteed to appear on its first level, with a banner explaining it. Later levels are 2 platforms longer each, up to +8 |
+| **Bonus side paths with extra lives** | `addBranch` in `game/LevelGenerator` | About half of levels get a 2–3 platform dead end branching off sideways, with a heart at the end. Every jump on it is checked in **both** directions, because the player must come back |
+| **Sea of clouds instead of the ground** | `Renderer::setCloudSea`, `shaders/lit.frag` | The same Perlin-noise height field, squeezed sideways into billows and shaded as cloud tops, sits below the height where a fall costs a life |
+| **Texture fixed to moving platforms** | `gfx/Mesh` (`InstanceData::extra`), `shaders/lit.vert` | Each platform instance also carries its resting centre. The vertex shader textures with `world position − current centre + resting centre`, so the stone no longer slides across moving platforms and lifts |
+| Cloud and ice looks | `shaders/lit.frag` | Per-instance surface type: soft lavender cloud with wrap-around lighting, or glossy ice with a Fresnel sheen |
+| **High-score table with initials** | `game/HighScores`, `App::handleNameEntry`, `app/Hud` | The top 10 runs. A score that makes the table asks for 3 initials on the game-over screen; while typing, every key goes to the initials (M doesn't mute, R doesn't restart). Saved to `highscores.txt` beside the game's resources (or `--highscores FILE`), so it stays after the game closes. The game-over screen shows the top 5 (plus your new entry if lower down, highlighted), and the title screen shows the top score |
+| Heart model and new sounds | `tools/gen_assets.py` | An extruded heart model, plus extra-life, crumble and game-over sounds, all generated |
+
+Platform colours show their type: green = start, sand = normal, blue = moving, orange = bounce pad, purple = goal; from later levels, terracotta = crumbling, teal = lift, lavender = cloud, pale blue = ice.
 
 ## Building (Visual Studio 2022)
 
@@ -97,16 +120,17 @@ Options: `--seed N`, `--width W --height H`, `--no-vsync`, `--screen title|instr
 
 ## Testing
 
-`sr_tests` (run with `ctest --output-on-failure`) has 35 tests and about 25,000 checks. They cover:
+`sr_tests` (run with `ctest --output-on-failure`) has 45 tests and about 28,900 checks. They cover:
 - AABB maths, the jump-reach formula, generator determinism, **every jump in 500 seeds being reachable**, no overlapping platforms, level structure, cube winding, the fly camera
 - *(milestone 2)* landing exactly on a platform, walls stopping movement, push-out from overlaps, the player settling on the ground, **jump height matching the formula**, short hops when jump is released early, coyote time, riding a moving platform, and the orbit camera's limits
 - *(milestone 2.5)* moving-platform movement matching the reported deltas, static platforms never moving, **the player staying on a generated moving platform for 5 seconds**, and a bounce reaching the predicted height
 - *(milestone 3)* crystals collected only once, **the portal opening only after the last crystal**, the portal standing on the goal platform, and **every crystal in 300 seeds being reachable**; every pixel-font glyph being well formed
 - *(milestone 4)* noise being deterministic, within −1..1 and smooth; terrain mesh size and unit-length normals; the water plane facing up; textures tiling seamlessly; the stone texture's block pattern
 - *(milestone 5)* frustum culling keeping boxes in view, culling boxes behind, beside and beyond the camera, and keeping boxes that only partly reach into view; the crystal icon glyph
+- *(playtest round 1)* the camera facing along the path; lives, score and game over; **new platform types appearing only from their level, and always on it**; longer levels; **side-path jumps reachable both ways** with the heart at the end; crumbling platforms falling and returning; **clouds only vanishing after flickering, and never solid while invisible**; lifts counting as reachable at their best height; ice making the player slide; **the high-score table staying in order, capped at 10, ignoring scores of 0, and surviving a save and load** (including a damaged file). The reachability, overlap and crystal tests now run over levels 1–6
 The game logic (`sr_core`) contains no OpenGL, which is why it can be tested without a window.
 
-**Smoke test:** `SkywardRuins --smoke-test 300 --screenshot out.bmp` plays scripted input, saves the last frame and prints the draw calls and culling counts, so the whole pipeline (window, shaders, Assimp, rendering) is checked end to end. Debug builds also report OpenGL errors through `KHR_debug`.
+**Smoke test:** `SkywardRuins --smoke-test 300 --screenshot out.bmp` (add `--level 5` to start on a later level, or `--screen gameover`) plays scripted input, saves the last frame and prints the draw calls and culling counts, so the whole pipeline (window, shaders, Assimp, rendering) is checked end to end. Debug builds also report OpenGL errors through `KHR_debug`.
 
 **Continuous integration:** every push is built and tested automatically by GitHub Actions ([`.github/workflows/build.yml`](.github/workflows/build.yml)): on Windows with Visual Studio, and on Linux with GCC, where the smoke test also runs under a virtual display and the screenshot is kept with the run. The badge at the top shows the latest result.
 
@@ -114,7 +138,7 @@ The game logic (`sr_core`) contains no OpenGL, which is why it can be tested wit
 
 Two optimisations from the proposal are built in, and both can be checked live: **F5** toggles frustum culling, and the window title shows the FPS, draw calls and how many platforms and models were drawn.
 
-**Instanced rendering.** All 22 platforms share one cube mesh. Instead of one draw call each, their transforms and colours go into one buffer and are drawn with a single `glDrawElementsInstancedBaseInstance` call. That is **1 call instead of 22 in each pass** (shadow pass and main pass), so 2 calls instead of 44 per frame.
+**Instanced rendering.** All the platforms share one cube mesh. Instead of one draw call each, their transforms and colours go into one buffer and are drawn with a single `glDrawElementsInstancedBaseInstance` call. That is **1 call instead of 22 in each pass** (shadow pass and main pass), so 2 calls instead of 44 per frame. Levels now have 25 to 33 platforms plus side paths, and it is still 1 call per pass.
 
 **Frustum culling.** Each frame the six planes of the camera's view volume are extracted from the view-projection matrix (Gribb–Hartmann), and every platform's and model's box is tested against them. Only visible platforms go into the instance buffer for the main pass. The shadow pass still draws every platform, because one outside the view can still cast a shadow into it.
 
@@ -130,6 +154,8 @@ Measured with the built-in smoke test (`--seed 1 --smoke-test N`, last frame), c
 | | Off | 33 | 22 / 22 | 9 / 9 |
 
 When the level is in view nothing can be skipped. Facing away, the main pass draws no platforms or models at all, and the GPU does no vertex or fragment work for them.
+
+*These were measured before playtest round 1 (commit `628c97d`). Since then the scripted run starts facing along the path, and level 1 has 25 platforms. At frame 300 on seed 1, culling now draws 14 of 25 platforms and 5 of 9 models (28 draw calls, against 32 with culling off).*
 
 **Frame rate on my machine** (Release build, run with `--no-vsync` so the frame rate isn't capped at the monitor's refresh rate; FPS read from the title bar, averaged over about 10 seconds):
 
@@ -160,7 +186,8 @@ Playtesting runs in rounds. Each round tests one tagged build, records the resul
 
 | Round | When | Build | Testers | Status |
 |---|---|---|---|---|
-| 1 | Week of 7 Dec 2026 | *(tag)* | | Planned |
+| 1 | 7 Dec 2026 | `628c97d` | *(number)* | Done: 6 findings, all acted on ([results](docs/playtesting/round-1-results.md)) |
+| 2 | *(date)* | *(tag)* | | Planned: check the changes from round 1 |
 
 ## Project layout
 
@@ -170,7 +197,8 @@ src/
   core/   Window (GLFW + GLAD), Input, GL debug output
   gfx/    Shader, Mesh, Model (Assimp), Texture, ShadowMap, Renderer, UiRenderer
   audio/  IAudio + irrKlang and silent versions
-  game/   (no OpenGL) LevelGenerator, Level (moving platforms, crystals, portal), Physics (JumpPhysics + collision), Frustum, Player,
+  game/   (no OpenGL) LevelGenerator (platform types by level, side paths), Level (moving, crumbling and cloud platforms,
+          crystals, hearts, portal), RunState (lives and score), HighScores (top 10, saved to a file), Physics (JumpPhysics + collision), Frustum, Player,
           OrbitCamera, FlyCamera, Primitives, AABB
   util/   Resource path lookup, PixelFont, Perlin noise, procedural textures
 shaders/  lit, shadow, sky, ui (.vert/.frag)
@@ -246,17 +274,28 @@ classDiagram
 
     namespace game {
         class LevelGenerator {
-            +generate(seed) LevelDesc
+            +generate(seed, level) LevelDesc
         }
         class JumpPhysics {
             +maxHorizontalReach(dy, speed) float
         }
         class Level {
-            moving platforms, crystals, portal
+            platforms, crystals, hearts, portal
             +update(dt)
         }
         class Player {
             +update(dt, input, ...) PlayerEvents
+        }
+        class RunState {
+            lives, score, best
+            +loseLife() bool
+            +gainLife() bool
+            +levelCleared()
+        }
+        class HighScoreTable {
+            top 10: initials + score
+            +insert(initials, score) int
+            +load(path) / save(path)
         }
         class Physics {
             <<functions>>
@@ -277,6 +316,8 @@ classDiagram
     App *-- LevelGenerator
     App *-- Level
     App *-- Player
+    App *-- RunState
+    App *-- HighScoreTable
     App *-- OrbitCamera
     App *-- FlyCamera
     App ..> menus
@@ -291,7 +332,7 @@ classDiagram
     Renderer *-- Texture2D
     Renderer *-- ShadowMap
     Renderer ..> Frustum : culls with
-    Renderer ..> PerlinNoise : terrain
+    Renderer ..> PerlinNoise : cloud sea
     Model *-- Mesh
     UiRenderer *-- Shader
     UiRenderer ..> PixelFont
@@ -330,7 +371,10 @@ The game delivers everything the proposal promised. Some details changed during 
 | Debug keys: culling toggle on F2 | F1 wireframe, F2 free camera, F3 shadows, F4 landing marker, F5 culling | The free camera was added for debugging and testing culling. It took F2, and the debug keys were put in a logical order. |
 | HUD shapes drawn in a shader | Hand-drawn 5×7 pixel font, all drawn in one batched call | The HUD needed real text (crystals, timer, falls) and menu screens. A bitmap font in code needs no extra library or image files. |
 | A `Game` class runs the loop | `App` runs the loop and the screens | It also manages the title, instructions and game screens, so `App` is a more accurate name. |
-| 23 unit tests, about 6,700 checks | 35 tests, about 25,000 checks | Tests were added with every milestone: culling, noise, textures, moving platforms, crystal reachability. |
+| 23 unit tests, about 6,700 checks | 43 tests, about 28,800 checks | Tests were added with every milestone and after playtesting: culling, noise, textures, moving platforms, crystal reachability, lives, the new platform types and side paths. |
+| Procedural terrain (a landscape below the level) | A procedural **sea of clouds** from the same Perlin-noise height field | Playtesters pointed out that a visible ground didn't fit a game called *Skyward* Ruins. The noise and mesh code is unchanged; the mesh is squeezed into cloud-sized billows and shaded as cloud, and the water was removed. |
+| Falls send you back to a checkpoint, with no limit | 3 lives, game over, and a score of levels cleared | Playtesters found the game endless with no sense of score. The falls counter is still shown on the level-complete screen. |
+| Moving platforms and bounce pads | Plus crumbling platforms, lifts, cloud platforms and ice, one new type per level | Playtesters had seen every platform type by the end of level 1. Introducing one type per level gives a sense of progression. |
 | Roadmap of 5 milestones in a set order | 6 pushes (milestone 2.5 added); finished before the planned dates | Milestone 3 was split in two to keep each push small and testable. |
 
 **Added beyond the proposal:**
@@ -339,6 +383,7 @@ The game delivers everything the proposal promised. Some details changed during 
 - **Locked-portal warning**: the portal is grey until every crystal is collected, and a message appears if you reach it too early.
 - **Squash and stretch** on jumping and landing, to make movement feel better.
 - **R fully restarts the level** (timer, falls and crystals), as the proposal describes. N and B switch to the next or previous seed.
+- *(After playtest round 1)* **bonus side paths with extra-life hearts**, the **camera turning to face forward** after a restart or fall, and the **texture fix** for moving platforms. See [the round 1 results](docs/playtesting/round-1-results.md).
 
 ## Known limitations and future work
 
@@ -346,7 +391,7 @@ This is my first OpenGL project, and most of these limitations come from learnin
 
 | Limitation | What it taught me about OpenGL | Next time |
 |---|---|---|
-| **Shadows only cover the area around the player**, and the far-off terrain receives none. | A shadow map is a depth texture rendered from the light, and its fixed number of texels is spread over whatever area it covers. Covering the whole world would make each texel huge and the shadows blocky. | **Cascaded shadow maps**: several shadow maps at different distances. |
+| **Shadows only cover the area around the player**, and the cloud sea far below receives none. | A shadow map is a depth texture rendered from the light, and its fixed number of texels is spread over whatever area it covers. Covering the whole world would make each texel huge and the shadows blocky. | **Cascaded shadow maps**: several shadow maps at different distances. |
 | **At most 8 point lights**, in a fixed uniform array. | Uniform arrays need a size fixed when the shader is compiled, and every fragment loops over every light. | A **uniform buffer or SSBO**, with lights culled per screen tile (forward+ or deferred shading). |
 | **Normals are corrected with `inverse()` in the vertex shader**, for every vertex. | I learned why the normal matrix is needed (non-uniform scaling bends normals) only after getting the lighting wrong. Doing it per vertex was the simplest correct fix. | Compute the normal matrix **once per object on the CPU** and pass it in with the instance data. |
 | **Textures are generated in code**; no images are loaded. | How textures, samplers, mipmaps and wrapping work, and how triplanar mapping avoids needing UV coordinates. | Load image files (e.g. with stb_image, if approved) and add **normal maps**. |
@@ -355,7 +400,8 @@ This is my first OpenGL project, and most of these limitations come from learnin
 | **No rendering after effects** (bloom, anti-aliasing). Tone mapping and fog are done inside the lit shader. | The shadow map taught me off-screen **framebuffers**, but the main scene still goes straight to the screen. Effects like bloom need the whole scene in a framebuffer first. | Render to an HDR framebuffer, then apply bloom, tone mapping and FXAA as separate passes. |
 | **Does not run on macOS.** | The project uses OpenGL 4.5 features (such as `glDrawElementsInstancedBaseInstance` and `KHR_debug`), but Apple stopped at OpenGL 4.1. | Keep to 4.1 features where possible, or learn Vulkan / Metal. |
 | **Sound is 2D**, with no position in the world. | Audio was kept behind an `IAudio` interface, so the game still runs without irrKlang. | irrKlang's 3D sounds, using the camera as the listener. |
-| **One level at a time**, with no saving. | Most of my time went into the rendering pipeline. | Level select, best times saved per seed, harder seeds later on. |
+| **The high-score table is one local file**, and initials are typed with the keyboard only. | Saving it as plain text was simple and easy to test, but anyone can edit it, and a gamepad player can't enter a name. | Letter-by-letter entry with the gamepad, and keeping best times per seed as well as levels cleared. |
+| **The cloud sea is a fixed height field**, not real volumetric cloud. | Re-using the terrain mesh showed how much the look depends on the shader rather than the geometry. Volumetric clouds would need ray marching through 3D noise, every pixel. | Ray-marched clouds in a full-screen pass, or layered transparent cloud sheets with depth fading. |
 
 ## Libraries
 

@@ -3,6 +3,8 @@
 // Milestone 2: player controller, collision, fixed-timestep physics, third-person camera.
 // Milestone 2.5: moving platforms and bounce pads.
 // Milestone 3: crystals, exit portal and winning a level.
+// Playtest round 1 fixes: lives and score, new platform types by level, bonus paths
+// with extra lives, a sea of clouds below, and the camera facing forward after a restart.
 //
 // Command line (all optional):
 //   --seed N            generate level seed N (default 1)
@@ -10,11 +12,14 @@
 //   --no-vsync          uncapped frame rate
 //   --smoke-test N      render N frames with scripted input, then exit
 //   --screenshot FILE   with --smoke-test: save the final frame as a .bmp
-//   --screen NAME       start on "title" (default), "instructions" or "game"
+//   --level N           start the run on level N (to try the later platform types)
+//   --highscores FILE   where to save the high-score table (default: highscores.txt next to the shaders)
+//   --screen NAME       start on "title" (default), "instructions", "game" or "gameover"
 
 #include "app/App.h"
 #include "util/Paths.h"
 
+#include <algorithm>
 #include <cstdio>
 #include <cstdlib>
 #include <exception>
@@ -35,10 +40,14 @@ int main(int argc, char** argv) {
             options.vsync = false;
         } else if (arg == "--smoke-test" && hasValue) {
             options.smokeTestFrames = std::atoi(argv[++i]);
+        } else if (arg == "--level" && hasValue) {
+            options.startLevel = std::max(1, std::atoi(argv[++i]));
         } else if (arg == "--screen" && hasValue) {
             options.startScreen = argv[++i];
         } else if (arg == "--screenshot" && hasValue) {
             options.screenshotPath = argv[++i];
+        } else if (arg == "--highscores" && hasValue) {
+            options.highScoreFile = argv[++i];
         } else {
             std::fprintf(stderr, "Unknown or incomplete argument: %s\n", arg.c_str());
             return 2;

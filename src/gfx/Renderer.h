@@ -18,6 +18,8 @@ struct PlatformDraw {
     glm::mat4 model{1.0f};
     glm::vec4 color{1.0f};
     glm::vec3 emissive{0.0f}; // light the object gives off itself (crystals, portal)
+    glm::vec3 textureOrigin{0.0f}; // resting centre: the texture is pinned here, so it moves with the platform
+    float surface = 0.0f;          // 0 = stone, 1 = cloud, 2 = ice (see lit.frag)
 };
 
 // A loaded model to draw, e.g. the robot, a crystal or the portal.
@@ -76,8 +78,9 @@ public:
 
     void render(const RenderScene& scene, glm::ivec2 framebufferSize, const RenderSettings& settings);
 
-    // Builds the procedural terrain and water far below the level, centred under the path.
-    void setTerrain(uint32_t seed, const glm::vec3& centre);
+    // Builds the procedural sea of clouds far below the level, centred under the path.
+    // (Playtest round 1: this replaced the ground and water, so the game is set in the sky.)
+    void setCloudSea(uint32_t seed, const glm::vec3& centre, float height);
 
     int drawCalls() const { return m_drawCalls; }
     const RenderStats& stats() const { return m_stats; }
@@ -90,20 +93,19 @@ private:
     void updateLightMatrix(const glm::vec3& focus);
     void shadowPass(const RenderScene& scene);
     void setFrameUniforms(const RenderScene& scene, const glm::mat4& viewProj, const RenderSettings& settings);
-    void terrainPass();
+    void cloudSeaPass();
     void drawModels(const Shader& shader, const RenderScene& scene, bool depthOnly, bool cull);
 
     Shader m_lit;
     Shader m_sky;
     Shader m_depth;                          // shadow pass
     std::unique_ptr<Mesh> m_cube;
-    std::unique_ptr<Mesh> m_terrain;         // rebuilt for each level
-    std::unique_ptr<Mesh> m_water;
+    std::unique_ptr<Mesh> m_cloudSea;        // Perlin-noise cloud tops, rebuilt for each level
     std::unique_ptr<Texture2D> m_stoneTex;   // generated in code
     std::unique_ptr<Texture2D> m_detailTex;
     std::unique_ptr<ShadowMap> m_shadowMap;
-    glm::mat4 m_terrainModel{1.0f};
-    glm::mat4 m_waterModel{1.0f};
+    glm::mat4 m_cloudSeaModel{1.0f};
+    float m_cloudSeaHeight = 0.0f;
     glm::mat4 m_lightViewProj{1.0f};
     // Instancing: one buffer holding [all platforms][visible platforms]. The shadow pass
     // reads the first block, the main pass the second, so each is a single draw call.
@@ -114,7 +116,7 @@ private:
     size_t m_platformCount = 0;
     size_t m_visibleCount = 0;
     RenderStats m_stats;
-    bool m_shadowsOn = true; // remembered for passes after the terrain switches shadows off
+    bool m_shadowsOn = true; // remembered for passes after the cloud sea switches shadows off
     GLuint m_emptyVao = 0; // This part of the code is for the the sky's full-screen triangle needs a VAO but no buffers
     int m_drawCalls = 0;
 };

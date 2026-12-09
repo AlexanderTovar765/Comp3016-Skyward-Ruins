@@ -23,7 +23,7 @@ glm::vec4 blink(const glm::vec4& c, float time) {
 
 } // namespace
 
-void drawTitle(UiRenderer& ui, float time) {
+void drawTitle(UiRenderer& ui, float time, const std::string& topScore) {
     const glm::vec2 s = ui.screenSize();
     // Layout was designed for 1280x720; shrink it on smaller or narrower windows so nothing is cut off.
     const float k = std::min(s.y / 720.0f, s.x / 900.0f);
@@ -35,8 +35,11 @@ void drawTitle(UiRenderer& ui, float time) {
     const float bob = 6.0f * k * std::sin(time * 1.5f);
     ui.shadowedText("SKYWARD", cx, s.y * 0.66f + bob, 11.0f * k, kWhite, Align::Centre);
     ui.shadowedText("RUINS", cx, s.y * 0.50f + bob, 11.0f * k, kAccent, Align::Centre);
-    ui.shadowedText("A PROCEDURAL 3D PLATFORMER", cx, s.y * 0.42f, 3.0f * k, kSoft, Align::Centre);
+    ui.shadowedText("A PROCEDURAL PLATFORMER ABOVE THE CLOUDS", cx, s.y * 0.42f, 3.0f * k, kSoft, Align::Centre);
 
+    if (!topScore.empty()) {
+        ui.shadowedText("HIGH SCORE  " + topScore, cx, s.y * 0.33f, 3.0f * k, kGold, Align::Centre);
+    }
     ui.shadowedText("PRESS ENTER TO START", cx, s.y * 0.24f, 4.0f * k, blink(kGold, time), Align::Centre);
     ui.shadowedText("ESC TO QUIT", cx, s.y * 0.17f, 2.5f * k, kSoft, Align::Centre);
 
@@ -69,9 +72,12 @@ void drawInstructions(UiRenderer& ui, float time) {
     y -= line;
     ui.text("THEN JUMP INTO THE PORTAL ON THE PURPLE PLATFORM.", x, y, px, kSoft);
     y -= line;
-    ui.text("FALLING SENDS YOU BACK TO THE LAST PLATFORM YOU STOOD ON.", x, y, px, kSoft);
+    ui.text("YOU HAVE 3 LIVES. A FALL COSTS ONE. SCORE = LEVELS CLEARED.", x, y, px, kSoft);
+    y -= line;
+    ui.text("NEW PLATFORMS APPEAR AS YOU GO. SIDE PATHS MAY HIDE A LIFE.", x, y, px, kSoft);
 
     y -= line * 1.5f;
+    const float controlsTop = y;
     ui.text("CONTROLS", x, y, px, kGold);
     const char* controls[][2] = {
         {"WASD / ARROWS", "MOVE"},
@@ -79,7 +85,6 @@ void drawInstructions(UiRenderer& ui, float time) {
         {"MOUSE, Q / E", "TURN THE CAMERA"},
         {"SCROLL", "ZOOM"},
         {"R", "RESTART THE LEVEL"},
-        {"N / B", "NEXT / PREVIOUS LEVEL"},
         {"TAB", "FREE THE MOUSE"},
         {"ESC", "BACK TO THE TITLE"},
     };
@@ -89,7 +94,8 @@ void drawInstructions(UiRenderer& ui, float time) {
         ui.text(c[1], x + 250.0f * k, y, px, kSoft);
     }
 
-    // Colour key for platform types, down the right-hand side.
+    // Colour key for platform types, down the right-hand side. The later ones
+    // (added after playtest round 1) show the level they first appear on.
     struct Key { const char* label; glm::vec4 colour; };
     const Key keys[] = {
         {"START", {0.35f, 0.65f, 0.35f, 1.0f}},
@@ -97,16 +103,27 @@ void drawInstructions(UiRenderer& ui, float time) {
         {"MOVING", {0.35f, 0.55f, 0.95f, 1.0f}},
         {"BOUNCE PAD", {0.98f, 0.55f, 0.15f, 1.0f}},
         {"GOAL", {0.65f, 0.45f, 0.95f, 1.0f}},
-        {"CRYSTAL", {0.35f, 0.95f, 1.0f, 1.0f}},
+        {"CRUMBLING  L2", {0.80f, 0.45f, 0.32f, 1.0f}},
+        {"LIFT       L3", {0.20f, 0.78f, 0.68f, 1.0f}},
+        {"CLOUD      L4", {0.74f, 0.64f, 1.00f, 1.0f}},
+        {"ICE        L5", {0.62f, 0.86f, 1.00f, 1.0f}},
     };
-    const float keyX = left + panelW - 270.0f * k;
-    float keyY = bottom + panelH - 200.0f * k - line * 3.5f;
-    ui.text("KEY", keyX, keyY + line, px, kGold);
+    // It sits beside the controls, below the goal text, with slightly tighter lines.
+    const float keyX = left + panelW - 300.0f * k;
+    const float keyLine = 25.0f * k;
+    float keyY = controlsTop;
+    ui.text("KEY", keyX, keyY, px, kGold);
+    keyY -= line;
     for (const Key& key : keys) {
-        ui.rect(keyX, keyY - 2.0f * k, 22.0f * k, 22.0f * k, key.colour);
-        ui.text(key.label, keyX + 36.0f * k, keyY, px, kSoft);
-        keyY -= line;
+        ui.rect(keyX, keyY - 2.0f * k, 20.0f * k, 20.0f * k, key.colour);
+        ui.text(key.label, keyX + 34.0f * k, keyY, px, kSoft);
+        keyY -= keyLine;
     }
+    ui.text("*", keyX + 2.0f * k, keyY - 2.0f * k, 3.0f * k, kAccent);
+    ui.text("CRYSTAL", keyX + 34.0f * k, keyY, px, kSoft);
+    keyY -= keyLine;
+    ui.text("&", keyX + 2.0f * k, keyY - 2.0f * k, 3.0f * k, glm::vec4(1.0f, 0.32f, 0.40f, 1.0f));
+    ui.text("EXTRA LIFE", keyX + 34.0f * k, keyY, px, kSoft);
 
     ui.text("PRESS ENTER TO PLAY", cx, bottom + 34.0f * k, 4.0f * k, blink(kGold, time), Align::Centre);
 }

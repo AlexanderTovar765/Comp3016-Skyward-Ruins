@@ -78,6 +78,9 @@ void Mesh::attachInstanceBuffer(GLuint instanceBuffer) const {
     glEnableVertexAttribArray(7);
     glVertexAttribPointer(7, 4, GL_FLOAT, GL_FALSE, sizeof(InstanceData), reinterpret_cast<void*>(offsetof(InstanceData, color)));
     glVertexAttribDivisor(7, 1);
+    glEnableVertexAttribArray(8);
+    glVertexAttribPointer(8, 4, GL_FLOAT, GL_FALSE, sizeof(InstanceData), reinterpret_cast<void*>(offsetof(InstanceData, extra)));
+    glVertexAttribDivisor(8, 1);
     glBindVertexArray(0);
 }
 

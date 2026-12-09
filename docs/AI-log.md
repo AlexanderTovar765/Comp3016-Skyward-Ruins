@@ -21,7 +21,8 @@ The brief permits and encourages AI use, provided I can explain and justify ever
 | 3 Dec | `a880903` | Milestone 4: shadows, terrain, textures, Assimp models | |
 | 6 Dec | `b696fe6` | Milestone 5: instancing, culling, HUD, sound, polish | Cross-checked against the proposal; chose which changes to fix and which to justify |
 | 6 Dec | `51704d9` | Playtesting preparation | Planned round 1 |
-| 6 Dec | *(this commit)* | Documentation and CI | |
+| 6 Dec | `628c97d` | Documentation and CI | Chose which of the suggested additions to make; asked for the limitations to be framed around learning OpenGL |
+| 7 Dec | *(this commit)* | Playtest 1 fixes + high-score table | Ran playtest round 1 and turned the team's feedback into the 6 requests; asked for 3-initial high scores that stay saved |
 
 *Add later work (playtest fixes, report, video) as new entries below.*
 
@@ -126,6 +127,52 @@ Each entry has the same fields. The **"I changed / decided"** and **"I learned"*
   - this log's structure and its factual entries
   - the README sections on changes from the proposal, architecture (UML), performance, and limitations and future work
   - a GitHub Actions workflow that builds on Windows and Linux and runs the tests
+- **I changed / decided:**
+- **I learned:**
+
+### 8. Playtest 1 fixes (7 Dec)
+
+- **I asked for** six changes from the round 1 feedback:
+  1. the camera should face the same way as the player after a restart
+  2. 3 lives, with levels cleared as the score
+  3. new block types introduced as the score rises
+  4. the texture on moving blocks shouldn't slide
+  5. an occasional second path leading to an extra life
+  6. a setting in the clouds, since the ground clashed with the name
+- **The AI produced:**
+  - `RunState` (lives, score, best) and a game-over screen
+  - `App::faceForward`
+  - four new platform types, one per level: crumbling, lift, cloud and ice
+  - bonus side paths with a heart model and pick-up
+  - a per-instance texture origin, fixing the sliding texture
+  - the cloud sea, made from the existing Perlin terrain
+  - new HUD elements, banners and sounds
+  - 8 new tests (43 in total), with 3 existing tests updated for side paths
+  - the round 1 results write-up
+- **Checked by:**
+  - AI: 43 tests passing; screenshots of every screen and every new platform type; a Debug build with no OpenGL errors; a check that all 122 of my comments were kept.
+  - A new test found a real bug: clouds stopped being solid while they still looked full-size. The timing was fixed.
+  - Me: ☐ built and played it in VS 2022, ☐ reached level 5, ☐ checked sound.
+- **Decisions to note:**
+  - R keeps your lives, so it can't be used to win them back.
+  - N and B still change the seed but not the level (practice and testing).
+  - The name stays: the ruins now float above clouds.
+  - One of my comments was reworded because it was no longer true (`back() = goal`); its "This part of the code is for the…" wording was kept.
+- **I changed / decided:**
+- **I learned:**
+
+### 9. High-score table (7 Dec)
+
+- **I asked for:** at game over, the player types three characters for their high score, and it stays.
+- **The AI produced:**
+  - `HighScoreTable`: the top 10, kept in order, saved to and loaded from `highscores.txt`
+  - initials entry on the game-over screen, where all keys go to the initials while typing
+  - the table on the game-over screen and the top score on the title screen
+  - a `--highscores FILE` option
+  - 2 new tests (45 in total)
+- **Checked by:**
+  - AI: 45 tests passing; real key presses sent to the running game (typing, Backspace, Enter, then checking the saved file); a score landing 7th in a fuller table; the title screen; a Debug build with no OpenGL errors.
+  - Me: ☐ tried it in VS 2022, ☐ closed and reopened the game to check the score stayed.
 - **I changed / decided:**
 - **I learned:**
 

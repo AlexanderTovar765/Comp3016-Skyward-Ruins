@@ -68,7 +68,8 @@ PlayerEvents Player::update(float dt, const PlayerInput& input,
     const glm::vec2 target(wish.x * m_physics.runSpeed, wish.z * m_physics.runSpeed);
     glm::vec2 horizontal(m_velocity.x, m_velocity.z);
     glm::vec2 diff = target - horizontal;
-    const float maxChange = (m_grounded ? kGroundAccel : kAirAccel) * dt;
+    // On ice (low traction) speeding up, slowing down and turning all take much longer.
+    const float maxChange = (m_grounded ? kGroundAccel * input.traction : kAirAccel) * dt;
     if (glm::length(diff) > maxChange) {
         diff = glm::normalize(diff) * maxChange;
     }

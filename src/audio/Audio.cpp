@@ -22,6 +22,9 @@ const char* fileFor(Sound s) {
     case Sound::Fall:       return "fall.wav";
     case Sound::PortalOpen: return "portal.wav";
     case Sound::Win:        return "win.wav";
+    case Sound::ExtraLife:  return "extra_life.wav";
+    case Sound::Crumble:    return "crumble.wav";
+    case Sound::GameOver:   return "game_over.wav";
     }
     return "";
 }
@@ -43,7 +46,8 @@ class IrrKlangAudio final : public IAudio {
 public:
     IrrKlangAudio(irrklang::ISoundEngine* engine, std::string dir) : m_engine(engine), m_dir(std::move(dir)) {
         // Preload so the first play of each effect has no disk hitch.
-        for (Sound s : {Sound::Jump, Sound::Land, Sound::Collect, Sound::Bounce, Sound::Fall, Sound::PortalOpen, Sound::Win}) {
+        for (Sound s : {Sound::Jump, Sound::Land, Sound::Collect, Sound::Bounce, Sound::Fall, Sound::PortalOpen,
+                        Sound::Win, Sound::ExtraLife, Sound::Crumble, Sound::GameOver}) {
             m_engine->addSoundSourceFromFile((m_dir + fileFor(s)).c_str(), irrklang::ESM_AUTO_DETECT, true);
         }
     }

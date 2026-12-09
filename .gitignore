@@ -12,3 +12,6 @@ __pycache__/
 *.opendb
 *.wsuo
 v17/
+
+# Saved high-score table (written when a player enters their initials)
+highscores.txt

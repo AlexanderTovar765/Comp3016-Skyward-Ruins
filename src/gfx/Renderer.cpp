@@ -35,11 +35,13 @@ constexpr GLuint kStoneUnit = 1;
 constexpr GLuint kDetailUnit = 2;
 
 // Must match the MAT_ constants in lit.frag
-enum Material { MatFlat = 0, MatStone = 1, MatTerrain = 2, MatWater = 3 };
+enum Material { MatFlat = 0, MatStone = 1, MatCloudSea = 2 };
 
-// The landscape sits far below the floating platforms.
-constexpr float kTerrainHeight = -45.0f;
-constexpr float kWaterHeight = -55.0f;
+// How tall the billows of the cloud sea are, and how much the noise is squeezed sideways:
+// the terrain noise makes hills ~100 units across; squeezed by 0.3 they become cloud-sized billows.
+constexpr float kCloudSeaRelief = 7.0f;
+constexpr float kCloudSeaSqueeze = 0.3f;
+constexpr float kCloudSeaWidth = 1100.0f;
 
 } // This part of the code is for the namespace
 
@@ -48,7 +50,6 @@ Renderer::Renderer(const std::string& shaderDir)
       m_sky(Shader::fromFiles(shaderDir + "sky.vert", shaderDir + "sky.frag")),
       m_depth(Shader::fromFiles(shaderDir + "shadow.vert", shaderDir + "shadow.frag")) {
     m_cube = std::make_unique<Mesh>(primitives::cube());
-    m_water = std::make_unique<Mesh>(primitives::plane(1400.0f, 64));
     m_stoneTex = std::make_unique<Texture2D>(makeStoneTexture(256, 11u));   // procedural, no image files
     m_detailTex = std::make_unique<Texture2D>(makeDetailTexture(256, 23u));
     m_shadowMap = std::make_unique<ShadowMap>(kShadowMapSize);
@@ -86,11 +87,14 @@ Renderer::~Renderer() {
     glDeleteVertexArrays(1, &m_emptyVao);
 }
 
-void Renderer::setTerrain(uint32_t seed, const glm::vec3& centre) {
-    const PerlinNoise noise(seed); // same seed as the level, so each level has its own landscape
-    m_terrain = std::make_unique<Mesh>(primitives::terrain(noise, 220, 900.0f, 16.0f));
-    m_terrainModel = glm::translate(glm::mat4(1.0f), glm::vec3(centre.x, kTerrainHeight, centre.z));
-    m_waterModel = glm::translate(glm::mat4(1.0f), glm::vec3(centre.x, kWaterHeight, centre.z));
+void Renderer::setCloudSea(uint32_t seed, const glm::vec3& centre, float height) {
+    // The same Perlin-noise height field that used to be the ground, now shaped and
+    // shaded as rolling cloud tops. Same seed as the level, so each level's clouds differ.
+    const PerlinNoise noise(seed);
+    m_cloudSea = std::make_unique<Mesh>(primitives::terrain(noise, 256, kCloudSeaWidth / kCloudSeaSqueeze, kCloudSeaRelief));
+    m_cloudSeaModel = glm::scale(glm::translate(glm::mat4(1.0f), glm::vec3(centre.x, height, centre.z)),
+                                 glm::vec3(kCloudSeaSqueeze, 1.0f, kCloudSeaSqueeze));
+    m_cloudSeaHeight = height;
 }
 
 void Renderer::render(const RenderScene& scene, glm::ivec2 framebufferSize, const RenderSettings& settings) {
@@ -111,7 +115,7 @@ void Renderer::render(const RenderScene& scene, glm::ivec2 framebufferSize, cons
 
     skyPass(scene, viewProj);
     setFrameUniforms(scene, viewProj, settings);
-    terrainPass();
+    cloudSeaPass();
     platformPass(scene, viewProj, settings.wireframe);
     m_stats.drawCalls = m_drawCalls;
 }
@@ -132,11 +136,11 @@ void Renderer::cullAndUpload(const RenderScene& scene, const glm::mat4& viewProj
 
     m_instances.clear();
     for (const PlatformDraw& p : scene.platforms) { // block 1: every platform (all may cast shadows)
-        m_instances.push_back({p.model, p.color});
+        m_instances.push_back({p.model, p.color, glm::vec4(p.textureOrigin, p.surface)});
     }
     for (const PlatformDraw& p : scene.platforms) { // block 2: only the visible ones
         if (!settings.frustumCulling || frustum.intersects(transformAABB(unitCube, p.model))) {
-            m_instances.push_back({p.model, p.color});
+            m_instances.push_back({p.model, p.color, glm::vec4(p.textureOrigin, p.surface)});
         }
     }
     m_platformCount = scene.platforms.size();
@@ -227,29 +231,22 @@ void Renderer::setFrameUniforms(const RenderScene& scene, const glm::mat4& viewP
     m_detailTex->bind(kDetailUnit);
 }
 
-void Renderer::terrainPass() {
-    if (!m_terrain) {
+void Renderer::cloudSeaPass() {
+    if (!m_cloudSea) {
         return;
     }
-    // The terrain only partly overlaps the shadow map, so it doesn't receive
+    // The cloud sea only partly overlaps the shadow map, so it doesn't receive
     // platform shadows (they would pop in and out at the map's edge).
     m_lit.set("uShadowsEnabled", false);
     m_lit.set("uEmissive", glm::vec3(0.0f));
-
-    m_lit.set("uMaterial", static_cast<int>(MatTerrain));
-    m_lit.set("uModel", m_terrainModel);
+    m_lit.set("uMaterial", static_cast<int>(MatCloudSea));
+    m_lit.set("uModel", m_cloudSeaModel);
     m_lit.set("uColor", glm::vec4(1.0f));
-    m_lit.set("uSpecular", 0.02f);
-    m_lit.set("uShininess", 16.0f);
-    m_terrain->draw();
-    ++m_drawCalls;
-
-    m_lit.set("uMaterial", static_cast<int>(MatWater));
-    m_lit.set("uModel", m_waterModel);
-    m_lit.set("uColor", glm::vec4(0.05f, 0.18f, 0.28f, 1.0f));
-    m_lit.set("uSpecular", 0.9f);
-    m_lit.set("uShininess", 96.0f);
-    m_water->draw();
+    m_lit.set("uSpecular", 0.0f);
+    m_lit.set("uShininess", 8.0f);
+    m_lit.set("uCloudSeaHeight", m_cloudSeaHeight);
+    m_lit.set("uCloudSeaRelief", kCloudSeaRelief);
+    m_cloudSea->draw();
     ++m_drawCalls;
 }
 

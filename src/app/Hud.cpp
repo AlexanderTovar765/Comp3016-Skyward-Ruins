@@ -19,6 +19,8 @@ const glm::vec4 kGold(1.0f, 0.82f, 0.35f, 1.0f);
 const glm::vec4 kPortal(0.78f, 0.60f, 1.0f, 1.0f);
 const glm::vec4 kWarning(1.0f, 0.45f, 0.40f, 1.0f);
 const glm::vec4 kPanel(0.0f, 0.0f, 0.0f, 0.35f);
+const glm::vec4 kHeart(1.0f, 0.32f, 0.40f, 1.0f);
+const glm::vec4 kGood(0.55f, 1.0f, 0.55f, 1.0f);
 
 // "m:ss.t", e.g. 1:07.3
 std::string formatTime(float seconds) {
@@ -50,13 +52,20 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
                 got ? kCrystal : glm::vec4(0.30f, 0.36f, 0.42f, 0.8f));
     }
 
-    // Time and falls (top-right).
+    // Lives, time, level and score (top-right).
     const std::string clock = formatTime(s.elapsedSeconds);
     const float right = screen.x - margin;
-    ui.rect(right - 190.0f * k, screen.y - margin - 70.0f * k, 198.0f * k, 78.0f * k, kPanel);
-    ui.shadowedText(clock, right, screen.y - margin - 28.0f * k, 4.0f * k, kWhite, Align::Right);
-    ui.shadowedText("FALLS " + std::to_string(s.falls), right, screen.y - margin - 60.0f * k, 2.5f * k,
-                    s.falls > 0 ? kWarning : kSoft, Align::Right);
+    ui.rect(right - 230.0f * k, screen.y - margin - 112.0f * k, 238.0f * k, 120.0f * k, kPanel);
+    std::string hearts;
+    for (int i = 0; i < s.lives; ++i) {
+        hearts += i == 0 ? "&" : " &";
+    }
+    const bool lastLife = s.lives == 1 && !s.gameOver;
+    ui.shadowedText(hearts, right, screen.y - margin - 28.0f * k, 4.0f * k,
+                    lastLife ? withAlpha(kHeart, 0.4f + 0.6f * pulse) : kHeart, Align::Right);
+    ui.shadowedText(clock, right, screen.y - margin - 66.0f * k, 4.0f * k, kWhite, Align::Right);
+    ui.shadowedText("LEVEL " + std::to_string(s.level) + "   SCORE " + std::to_string(s.score), right,
+                    screen.y - margin - 98.0f * k, 2.5f * k, kSoft, Align::Right);
 
     // Portal status (top-centre) once it opens.
     if (s.portalOpen && !s.won) {
@@ -68,6 +77,23 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
     ui.text("SEED " + std::to_string(s.seed) + "   ESC: MENU   M: " + (s.muted ? "UNMUTE" : "MUTE"),
             margin, margin, 2.0f * k, withAlpha(kWhite, 0.65f));
 
+    // Level banner at the start of a level (and what's new). Fades out over its last second.
+    if (s.bannerTime > 0.0f && !s.won && !s.gameOver) {
+        const float a = std::min(1.0f, s.bannerTime);
+        ui.shadowedText(s.bannerTitle, screen.x * 0.5f, screen.y * 0.72f, 4.5f * k, withAlpha(kGold, a), Align::Centre);
+        if (!s.bannerText.empty()) {
+            ui.shadowedText(s.bannerText, screen.x * 0.5f, screen.y * 0.72f - 44.0f * k, 3.0f * k,
+                            withAlpha(kWhite, a), Align::Centre);
+        }
+    }
+
+    // Short messages: extra life, lives left.
+    if (s.messageTime > 0.0f && !s.won && !s.gameOver) {
+        const float a = std::min(1.0f, s.messageTime * 2.0f);
+        ui.shadowedText(s.message, screen.x * 0.5f, screen.y * 0.34f, 5.0f * k,
+                        withAlpha(s.messageGood ? kGood : kHeart, a), Align::Centre);
+    }
+
     // Touched the portal too early.
     if (s.lockedMessage > 0.0f && !s.won) {
         const float a = std::min(1.0f, s.lockedMessage); // fades out over the last second
@@ -78,11 +104,73 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
     // Level complete.
     if (s.won) {
         ui.rect(0.0f, 0.0f, screen.x, screen.y, glm::vec4(0.02f, 0.04f, 0.12f, 0.6f));
-        ui.shadowedText("LEVEL COMPLETE", screen.x * 0.5f, screen.y * 0.58f, 8.0f * k, kGold, Align::Centre);
+        ui.shadowedText("LEVEL " + std::to_string(s.level) + " COMPLETE", screen.x * 0.5f, screen.y * 0.60f,
+                        7.0f * k, kGold, Align::Centre);
         ui.shadowedText("TIME " + clock + "     FALLS " + std::to_string(s.falls), screen.x * 0.5f,
-                        screen.y * 0.46f, 4.0f * k, kWhite, Align::Centre);
-        ui.shadowedText("PRESS ENTER FOR THE NEXT LEVEL", screen.x * 0.5f, screen.y * 0.30f, 3.5f * k,
-                        withAlpha(kGold, 0.35f + 0.65f * pulse), Align::Centre);
+                        screen.y * 0.48f, 4.0f * k, kWhite, Align::Centre);
+        ui.shadowedText("SCORE " + std::to_string(s.score), screen.x * 0.5f, screen.y * 0.40f, 4.0f * k, kCrystal,
+                        Align::Centre);
+        ui.shadowedText("PRESS ENTER FOR LEVEL " + std::to_string(s.level + 1), screen.x * 0.5f, screen.y * 0.26f,
+                        3.5f * k, withAlpha(kGold, 0.35f + 0.65f * pulse), Align::Centre);
+    }
+
+    // Game over: the last life is gone. The score is the number of levels cleared.
+    if (s.gameOver) {
+        ui.rect(0.0f, 0.0f, screen.x, screen.y, glm::vec4(0.10f, 0.02f, 0.04f, 0.65f));
+        const float cx = screen.x * 0.5f;
+        ui.shadowedText("GAME OVER", cx, screen.y * 0.80f, 8.0f * k, kHeart, Align::Centre);
+        ui.shadowedText("LEVELS CLEARED " + std::to_string(s.score), cx, screen.y * 0.70f, 4.5f * k, kWhite,
+                        Align::Centre);
+
+        if (s.enteringName) {
+            // A new high score: type three initials.
+            ui.shadowedText("NEW HIGH SCORE!", cx, screen.y * 0.58f, 5.0f * k, withAlpha(kGold, 0.5f + 0.5f * pulse),
+                            Align::Centre);
+            ui.shadowedText("TYPE YOUR INITIALS", cx, screen.y * 0.50f, 3.0f * k, kSoft, Align::Centre);
+            const float box = 62.0f * k, gap = 18.0f * k;
+            const float x0 = cx - (3.0f * box + 2.0f * gap) * 0.5f;
+            const float y0 = screen.y * 0.33f;
+            for (int i = 0; i < HighScoreTable::kInitialsLength; ++i) {
+                const float x = x0 + static_cast<float>(i) * (box + gap);
+                const bool current = i == static_cast<int>(s.nameEntry.size());
+                ui.rect(x, y0, box, box * 1.2f, glm::vec4(0.0f, 0.0f, 0.0f, 0.5f));
+                ui.rect(x, y0, box, 5.0f * k, current ? withAlpha(kGold, pulse) : kSoft); // underline / cursor
+                if (i < static_cast<int>(s.nameEntry.size())) {
+                    ui.shadowedText(std::string(1, s.nameEntry[static_cast<size_t>(i)]), x + box * 0.5f,
+                                    y0 + box * 0.32f, 7.0f * k, kWhite, Align::Centre);
+                }
+            }
+            const bool ready = static_cast<int>(s.nameEntry.size()) == HighScoreTable::kInitialsLength;
+            ui.shadowedText(ready ? "PRESS ENTER TO SAVE" : "A-Z OR 0-9   BACKSPACE TO FIX", cx, screen.y * 0.22f,
+                            3.0f * k, ready ? withAlpha(kGold, 0.35f + 0.65f * pulse) : kSoft, Align::Centre);
+        } else {
+            // The table, top 5 (plus the score just saved, if it landed lower down).
+            ui.shadowedText("HIGH SCORES", cx, screen.y * 0.59f, 4.0f * k, kGold, Align::Centre);
+            const float rowH = 34.0f * k;
+            float y = screen.y * 0.59f - 50.0f * k;
+            const auto row = [&](int rank) {
+                const HighScoreTable::Entry& e = s.highScores[static_cast<size_t>(rank)];
+                const bool mine = rank == s.newRank;
+                const glm::vec4 c = mine ? withAlpha(kGold, 0.55f + 0.45f * pulse) : kWhite;
+                ui.shadowedText(std::to_string(rank + 1) + ".", cx - 120.0f * k, y, 3.5f * k, c, Align::Right);
+                ui.shadowedText(e.initials, cx - 90.0f * k, y, 3.5f * k, c);
+                ui.shadowedText(std::to_string(e.score), cx + 130.0f * k, y, 3.5f * k, c, Align::Right);
+                y -= rowH;
+            };
+            const int shown = std::min(5, static_cast<int>(s.highScores.size()));
+            for (int i = 0; i < shown; ++i) {
+                row(i);
+            }
+            if (s.newRank >= shown) {
+                row(s.newRank);
+            }
+            if (s.highScores.empty()) {
+                ui.shadowedText("CLEAR A LEVEL TO GET ON THE TABLE", cx, y, 3.0f * k, kSoft, Align::Centre);
+            }
+            ui.shadowedText("PRESS ENTER TO PLAY AGAIN", cx, screen.y * 0.16f, 3.5f * k,
+                            withAlpha(kGold, 0.35f + 0.65f * pulse), Align::Centre);
+            ui.shadowedText("ESC FOR THE TITLE SCREEN", cx, screen.y * 0.10f, 2.5f * k, kSoft, Align::Centre);
+        }
     }
 }
 

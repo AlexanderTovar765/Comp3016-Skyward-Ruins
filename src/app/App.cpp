@@ -22,6 +22,10 @@ constexpr double kFixedStep = 1.0 / 120.0;   // physics runs at a fixed 120 Hz, 
 const glm::vec3 kCameraTargetOffset(0.0f, 0.6f, 0.0f); // orbit around the player's chest, not their feet
 constexpr float kCrystalPickupRadius = 1.1f;  // distance from the player's centre that collects a crystal
 constexpr float kPortalRadius = 1.4f;         // distance from the portal's centre that counts as entering it
+constexpr float kHeartPickupRadius = 1.2f;    // distance from the player's centre that collects a heart
+constexpr float kIceTraction = 0.12f;         // how much grip the player has on ice (1 = normal)
+constexpr float kBannerTime = 3.0f;           // how long "LEVEL N" stays on screen
+constexpr float kNewTypeBannerTime = 6.0f;    // longer when it introduces a new platform type
 
 glm::vec4 platformColour(const PlatformDesc& p, size_t index) {
     switch (p.type) {
@@ -29,6 +33,10 @@ glm::vec4 platformColour(const PlatformDesc& p, size_t index) {
     case PlatformType::Moving: return {0.25f, 0.42f, 0.85f, 1.0f};
     case PlatformType::Bounce: return {0.95f, 0.45f, 0.10f, 1.0f};
     case PlatformType::Goal:   return {0.55f, 0.35f, 0.90f, 1.0f};
+    case PlatformType::Crumbling: return {0.70f, 0.38f, 0.26f, 1.0f}; // cracked clay
+    case PlatformType::Lift:   return {0.15f, 0.68f, 0.60f, 1.0f};    // teal
+    case PlatformType::Cloud:  return {0.66f, 0.54f, 1.00f, 1.0f};    // lavender, to stand out from the white cloud sea
+    case PlatformType::Ice:    return {0.62f, 0.86f, 1.00f, 1.0f};
     case PlatformType::Normal: break;
     }
     // This part of the code is for the slight per-platform variation so the path doesn't look copy-pasted.
@@ -36,7 +44,32 @@ glm::vec4 platformColour(const PlatformDesc& p, size_t index) {
     return {0.66f * v, 0.58f * v, 0.46f * v, 1.0f};
 }
 
+// What to tell the player when a level brings in a new platform type.
+bool newTypeBanner(int level, std::string& title, std::string& text) {
+    for (PlatformType t : {PlatformType::Crumbling, PlatformType::Lift, PlatformType::Cloud, PlatformType::Ice}) {
+        if (unlockLevel(t) != level) {
+            continue;
+        }
+        switch (t) {
+        case PlatformType::Crumbling: title = "NEW: CRUMBLING PLATFORMS"; text = "THEY SHAKE, THEN FALL AWAY - KEEP MOVING"; break;
+        case PlatformType::Lift:      title = "NEW: LIFTS"; text = "THEY RISE AND SINK - TIME YOUR JUMP"; break;
+        case PlatformType::Cloud:     title = "NEW: CLOUD PLATFORMS"; text = "THEY FLICKER, THEN VANISH FOR A MOMENT"; break;
+        default:                      title = "NEW: ICE"; text = "SLIPPERY - HARD TO STOP AND TURN"; break;
+        }
+        return true;
+    }
+    return false;
+}
+
 } //This part of the code is for the namespace
+
+std::string App::topScoreText() const {
+    if (m_highScores.entries().empty()) {
+        return "";
+    }
+    const HighScoreTable::Entry& top = m_highScores.entries().front();
+    return top.initials + "  " + std::to_string(top.score);
+}
 
 App::App(const AppOptions& options, const std::string& resourceRoot)
     : m_options(options),
@@ -48,15 +81,31 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
     m_robotModel = std::make_unique<Model>(resourceRoot + "assets/models/player.obj");
     m_crystalModel = std::make_unique<Model>(resourceRoot + "assets/models/crystal.obj");
     m_portalModel = std::make_unique<Model>(resourceRoot + "assets/models/portal.obj");
+    m_heartModel = std::make_unique<Model>(resourceRoot + "assets/models/heart.obj");
     m_audio = createAudio(resourceRoot + "assets/sounds/");
     m_audio->startAmbience();
     m_ui = std::make_unique<UiRenderer>(resourceRoot + "shaders/");
+    // The high-score table is kept in a small text file, so it survives closing the game.
+    m_highScoreFile = m_options.highScoreFile.empty() ? resourceRoot + "highscores.txt" : m_options.highScoreFile;
+    if (!m_highScores.load(m_highScoreFile)) {
+        std::fprintf(stderr, "Could not read high scores from %s\n", m_highScoreFile.c_str());
+    }
+
+    m_run.newRun(m_options.startLevel);
     generate(m_options.seed);
 
     // Start on the title screen, unless told otherwise (automated tests go straight to the game).
     const std::string& start = m_options.startScreen;
     if (start == "game" || (start.empty() && m_options.smokeTestFrames > 0)) {
         enterScreen(GameScreen);
+    } else if (start == "gameover") { // for screenshots of the game-over screen: a run that cleared 4 levels
+        enterScreen(GameScreen);
+        for (int i = 0; i < 4; ++i) {
+            m_run.levelCleared();
+        }
+        while (!m_run.loseLife()) {
+        }
+        gameOver();
     } else if (start == "instructions") {
         enterScreen(InstructionsScreen);
     } else {
@@ -69,6 +118,7 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
         "  Mouse / Q E      orbit camera     Scroll zoom           Tab  free / capture the mouse\n"
         "  R                restart level    N / B  next / previous seed (Enter after winning)\n"
         "  Goal: collect every crystal, then enter the portal on the purple platform\n"
+        "  You have 3 lives; your score is the number of levels you clear\n"
         "  F2               free-fly camera (WASD fly, E / Q up / down, Shift faster)\n"
         "  F1               wireframe        F3     shadows on/off  F4  landing marker on/off\n"
         "  F5               frustum culling on/off            M      mute\n"
@@ -79,6 +129,9 @@ void App::enterScreen(int screen) {
     m_screen = screen;
     // The mouse is free on menus and captured for playing (never captured in automated tests).
     m_window.setMouseCaptured(screen == GameScreen && m_options.smokeTestFrames == 0);
+    if (screen == GameScreen) {
+        faceForward(); // the camera circled behind the menus; start the level looking the right way
+    }
 }
 
 void App::handleMenuInput() {
@@ -98,33 +151,115 @@ void App::handleMenuInput() {
 
 void App::generate(uint32_t seed) {
     m_options.seed = seed;
-    m_level = m_generator.generate(seed);
-    std::printf("Seed %u: %zu platforms, %zu crystal spots\n", seed, m_level.platforms.size(), m_level.crystals.size());
+    m_level = m_generator.generate(seed, m_run.levelNumber());
+    std::printf("Level %d (seed %u): %zu platforms, %zu crystal spots%s\n", m_level.levelNumber, seed,
+                m_level.platforms.size(), m_level.crystals.size(), m_level.hasBranch() ? ", bonus path" : "");
 
-    // The landscape below is generated from the same seed, centred under the path.
+    // The sea of clouds below is generated from the same seed, centred under the path,
+    // and sits below the height where a fall costs a life.
     glm::vec3 centre(0.0f);
     for (const PlatformDesc& p : m_level.platforms) {
         centre += p.centre;
     }
-    m_renderer->setTerrain(seed, centre / static_cast<float>(m_level.platforms.size()));
+    m_renderer->setCloudSea(seed, centre / static_cast<float>(m_level.platforms.size()), m_level.killHeight - 10.0f);
 
     // The Level moves the moving platforms and gives the player their collision boxes.
     m_world = std::make_unique<Level>(m_level);
 
     m_checkpoint = m_level.spawn;
+    m_checkpointIndex = 0;
     m_falls = 0;
     m_elapsed = 0.0f;
     m_state = State::Playing;
     m_squash = 0.0f;
     m_lockedMessage = 0.0f;
-    respawn();
-    m_orbit.setYaw(0.0f);
-    m_orbit.snapTo(m_player.centre() + kCameraTargetOffset);
+    m_messageTime = 0.0f;
+
+    m_bannerTitle = "LEVEL " + std::to_string(m_level.levelNumber);
+    m_bannerText.clear();
+    m_bannerTime = kBannerTime;
+    std::string title, text;
+    if (newTypeBanner(m_level.levelNumber, title, text)) {
+        m_bannerTitle += "  -  " + title;
+        m_bannerText = text;
+        m_bannerTime = kNewTypeBannerTime;
+    }
+    respawn(); // also turns the player and camera to face the way forward
+}
+
+void App::startRun(uint32_t seed) {
+    m_run.newRun();
+    generate(seed);
 }
 
 void App::respawn() {
     m_player.reset(m_checkpoint);
     m_prevPlayerCentre = m_player.centre();
+    faceForward();
+}
+
+void App::faceForward() {
+    // Playtest round 1: after a restart the camera kept its old direction, so testers
+    // started facing sideways or backwards. Now the player and the camera both turn
+    // towards the next platform: further along the path, or back to the main path
+    // from the end of a bonus side path.
+    const PlatformDesc& here = m_level.platforms[static_cast<size_t>(m_checkpointIndex)];
+    int next = m_checkpointIndex + 1;
+    if (here.branchFrom >= 0) {
+        next = here.branchFrom;
+    } else if (m_checkpointIndex >= m_level.goalIndex()) {
+        next = m_level.goalIndex();
+    }
+    glm::vec3 dir = m_level.platforms[static_cast<size_t>(next)].centre - here.centre;
+    dir.y = 0.0f;
+    if (glm::length(dir) < 1e-3f) {
+        dir = glm::vec3(0.0f, 0.0f, -1.0f);
+    }
+    m_orbit.setYaw(OrbitCamera::yawLookingAlong(dir));
+    m_player.setFacingYaw(std::atan2(dir.x, dir.z));
+    m_orbit.snapTo(m_player.centre() + kCameraTargetOffset);
+}
+
+void App::gameOver() {
+    m_state = State::GameOver;
+    m_newRank = -1;
+    m_nameEntry.clear();
+    // A score good enough for the table: ask for initials before showing it.
+    m_enteringName = m_highScores.qualifies(m_run.score());
+}
+
+void App::handleNameEntry(const Input& in) {
+    // Letters and digits add to the initials (up to 3), Backspace removes the last one,
+    // Enter saves once all 3 are typed. Uses GLFW key codes, which match capital letters.
+    for (int key = GLFW_KEY_A; key <= GLFW_KEY_Z; ++key) {
+        if (in.wasPressed(key) && static_cast<int>(m_nameEntry.size()) < HighScoreTable::kInitialsLength) {
+            m_nameEntry += static_cast<char>('A' + (key - GLFW_KEY_A));
+        }
+    }
+    for (int d = 0; d <= 9; ++d) {
+        if ((in.wasPressed(GLFW_KEY_0 + d) || in.wasPressed(GLFW_KEY_KP_0 + d)) &&
+            static_cast<int>(m_nameEntry.size()) < HighScoreTable::kInitialsLength) {
+            m_nameEntry += static_cast<char>('0' + d);
+        }
+    }
+    if (in.wasPressed(GLFW_KEY_BACKSPACE) && !m_nameEntry.empty()) {
+        m_nameEntry.pop_back();
+    }
+    const bool enter = in.wasPressed(GLFW_KEY_ENTER) || in.wasPressed(GLFW_KEY_KP_ENTER);
+    if (enter && static_cast<int>(m_nameEntry.size()) == HighScoreTable::kInitialsLength) {
+        m_newRank = m_highScores.insert(m_nameEntry, m_run.score());
+        m_enteringName = false;
+        if (!m_highScores.save(m_highScoreFile)) {
+            std::fprintf(stderr, "Could not save high scores to %s\n", m_highScoreFile.c_str());
+        }
+        m_audio->play(Sound::PortalOpen);
+    }
+}
+
+void App::showMessage(const std::string& text, bool good) {
+    m_message = text;
+    m_messageGood = good;
+    m_messageTime = 1.8f;
 }
 
 void App::handleInput(float dt) {
@@ -139,6 +274,20 @@ void App::handleInput(float dt) {
         return;
     }
     if (in.wasPressed(GLFW_KEY_TAB)) m_window.setMouseCaptured(!m_window.mouseCaptured());
+    if (m_state == State::GameOver && m_enteringName) {
+        handleNameEntry(in); // every key goes to the initials (so M doesn't mute, R doesn't restart...)
+        return;
+    }
+    if (m_state == State::GameOver) {
+        // Enter (or R) starts a new run on a fresh level.
+        if (in.wasPressed(GLFW_KEY_ENTER) || in.wasPressed(GLFW_KEY_KP_ENTER) || in.wasPressed(GLFW_KEY_R) ||
+            in.gamepad().startPressed) {
+            startRun(m_options.seed + 1);
+        }
+        return;
+    }
+    // The score was already added when the level was won; Enter moves on to the next level.
+    // N and B change the seed without changing the level number (for practice and testing).
     if (in.wasPressed(GLFW_KEY_N) || (m_state == State::Won && in.wasPressed(GLFW_KEY_ENTER))) {
         generate(m_options.seed + 1);
     }
@@ -152,6 +301,7 @@ void App::handleInput(float dt) {
     if (in.wasPressed(GLFW_KEY_R)) {
         // Restart the whole level: same seed, so the same platforms, but crystals,
         // timer and falls all reset (generate() rebuilds everything from the seed).
+        // Lives are kept as they are, so restarting can't be used to win lives back.
         generate(m_options.seed);
         return;
     }
@@ -243,13 +393,25 @@ PlayerInput App::gatherPlayerInput() {
 void App::fixedUpdate(float dt) {
     m_world->update(dt); // move platforms first, so the player can ride them this step
     m_prevPlayerCentre = m_player.centre();
-    if (m_state == State::Won || m_screen != GameScreen) {
-        return; // platforms keep moving; the player waits (level won, or a menu is open)
+    m_bannerTime = std::max(0.0f, m_bannerTime - dt);
+    m_messageTime = std::max(0.0f, m_messageTime - dt);
+    if (m_state != State::Playing || m_screen != GameScreen) {
+        return; // platforms keep moving; the player waits (level won, game over, or a menu is open)
     }
     m_elapsed += dt;
-    const PlayerInput input = gatherPlayerInput();
+    PlayerInput input = gatherPlayerInput();
     m_jumpQueued = false;
+    // Ice is slippery: less grip while standing on it.
+    const int ground = m_player.isGrounded() ? m_player.groundIndex() : -1;
+    if (ground >= 0 && m_level.platforms[static_cast<size_t>(ground)].type == PlatformType::Ice) {
+        input.traction = kIceTraction;
+    }
     const PlayerEvents events = m_player.update(dt, input, m_world->colliders(), m_world->colliderDeltas());
+
+    // Crumbling platforms start to give way once stood on.
+    if (m_player.isGrounded() && m_world->standOn(m_player.groundIndex())) {
+        m_audio->play(Sound::Crumble);
+    }
 
     if (events.jumped) {
         m_audio->play(Sound::Jump);
@@ -276,7 +438,14 @@ void App::fixedUpdate(float dt) {
         const PlatformDesc& p = m_level.platforms[m_player.groundIndex()];
         if (p.type == PlatformType::Start || p.type == PlatformType::Normal) {
             m_checkpoint = glm::vec3(p.centre.x, p.top(), p.centre.z);
+            m_checkpointIndex = m_player.groundIndex();
         }
+    }
+
+    // Extra-life hearts, at the end of bonus side paths.
+    if (m_world->collectHeartsNear(m_player.centre(), kHeartPickupRadius) > 0) {
+        m_audio->play(Sound::ExtraLife);
+        showMessage(m_run.gainLife() ? "+1 LIFE" : "LIVES FULL", true);
     }
 
     // Crystals: collected by touching them.
@@ -298,15 +467,24 @@ void App::fixedUpdate(float dt) {
     }
     if (atPortal && m_world->portalOpen()) {
         m_state = State::Won;
+        m_run.levelCleared(); // +1 score; the next level will be one harder
         m_audio->play(Sound::Win);
-        std::printf("Level complete in %.1f s with %d falls. Press Enter or N for the next level.\n", m_elapsed, m_falls);
+        std::printf("Level complete in %.1f s with %d falls. Score %d. Press Enter for the next level.\n",
+                    m_elapsed, m_falls, m_run.score());
     }
 
-    // Fell off the level: back to the checkpoint.
+    // Fell off the level: lose a life, then back to the checkpoint, or game over.
     if (m_player.centre().y < m_level.killHeight) {
         ++m_falls;
-        m_audio->play(Sound::Fall);
-        respawn();
+        if (m_run.loseLife()) {
+            gameOver();
+            m_audio->play(Sound::GameOver);
+            std::printf("Game over - levels cleared: %d (best %d)\n", m_run.score(), m_run.best());
+        } else {
+            m_audio->play(Sound::Fall);
+            showMessage(m_run.lives() == 1 ? "LAST LIFE!" : std::to_string(m_run.lives()) + " LIVES LEFT", false);
+            respawn();
+        }
     }
 }
 
@@ -321,10 +499,20 @@ RenderScene App::buildScene(float time, float alpha) const {
     s.platforms.reserve(m_level.platforms.size());
     for (size_t i = 0; i < m_level.platforms.size(); ++i) {
         const PlatformDesc& p = m_level.platforms[i];
+        const float size = m_world->platformScale(i); // clouds and returning platforms grow and shrink
+        if (size < 0.02f) {
+            continue; // gone for now
+        }
         // This part of the code is for the cube mesh spans -1..1, so scaling by the half-extents gives the platform's size.
         // Moving platforms are drawn blended between physics steps, like the player.
-        const glm::mat4 model = glm::scale(glm::translate(glm::mat4(1.0f), m_world->platformCentre(i, alpha)), p.halfExtents);
-        s.platforms.push_back({model, platformColour(p, i)});
+        const glm::mat4 model = glm::scale(glm::translate(glm::mat4(1.0f), m_world->platformCentre(i, alpha)), p.halfExtents * size);
+        PlatformDraw d{model, platformColour(p, i)};
+        // Warning flash: a crumbling platform about to fall, or a cloud about to vanish.
+        const float warning = m_world->platformWarning(i);
+        d.color = glm::mix(d.color, glm::vec4(1.0f, 0.35f, 0.25f, 1.0f), 0.55f * warning);
+        d.textureOrigin = p.centre; // keeps the texture still on the platform as it moves
+        d.surface = p.type == PlatformType::Cloud ? 1.0f : p.type == PlatformType::Ice ? 2.0f : 0.0f;
+        s.platforms.push_back(d);
     }
 
     // Player: the robot model, turned to face where it's going. Its position is blended
@@ -369,6 +557,27 @@ void App::addCrystalsAndPortal(RenderScene& s) const {
         }
     }
 
+    // Extra-life hearts: spin and bob above the end of bonus paths, with a soft red light.
+    std::vector<std::pair<float, PointLight>> heartLights;
+    const auto& hearts = m_world->hearts();
+    for (size_t i = 0; i < hearts.size(); ++i) {
+        const Level::Crystal& h = hearts[i];
+        float scale = 1.0f;
+        if (h.collected) {
+            const float age = t - h.collectedAt;
+            if (age > 0.3f) continue;
+            scale = (1.0f + age * 4.0f) * (1.0f - age / 0.3f);
+        }
+        const glm::vec3 pos = h.position + glm::vec3(0.0f, 0.2f * std::sin(t * 2.5f), 0.0f);
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), pos);
+        m = glm::rotate(m, t * 2.0f, glm::vec3(0.0f, 1.0f, 0.0f));
+        m = glm::scale(m, glm::vec3(scale * (1.0f + 0.08f * std::sin(t * 6.0f)))); // a gentle heartbeat
+        s.models.push_back({m_heartModel.get(), m});
+        if (!h.collected) {
+            s.lights.push_back({pos, glm::vec3(1.4f, 0.25f, 0.35f), 5.0f});
+        }
+    }
+
     // Portal: grey and slow while locked; purple, glowing and spinning faster once every
     // crystal is collected. It also lights its platform (red while locked).
     const bool open = m_world->portalOpen();
@@ -400,8 +609,8 @@ void App::updateTitle(float frameDt) {
     char buf[256];
     // The HUD shows the game state now; the title shows performance, for testing optimisations.
     const RenderStats& st = m_renderer->stats();
-    std::snprintf(buf, sizeof(buf), "Skyward Ruins | seed %u | %.0f fps | %d draw calls | platforms drawn %d/%d | models drawn %d/%d%s%s%s",
-                  m_options.seed, m_titleFrames / m_titleTimer, st.drawCalls, st.platformsDrawn, st.platformsTotal,
+    std::snprintf(buf, sizeof(buf), "Skyward Ruins | level %d | seed %u | %.0f fps | %d draw calls | platforms drawn %d/%d | models drawn %d/%d%s%s%s",
+                  m_run.levelNumber(), m_options.seed, m_titleFrames / m_titleTimer, st.drawCalls, st.platformsDrawn, st.platformsTotal,
                   st.modelsDrawn, st.modelsTotal, m_frustumCulling ? "" : " | culling OFF",
                   m_shadows ? "" : " | shadows OFF", m_freeCamera ? " | FREE CAMERA" : "");
     m_window.setTitle(buf);
@@ -471,6 +680,22 @@ int App::run() {
                                RenderSettings{m_wireframe, m_shadows, m_landingMarker, m_frustumCulling});
             if (m_screen == GameScreen) {
                 HudState hud;
+                hud.lives = m_run.lives();
+                hud.maxLives = RunState::kMaxLives;
+                hud.level = m_run.levelNumber() - (m_state == State::Won ? 1 : 0); // the level just won, until Enter
+                hud.score = m_run.score();
+                hud.best = m_run.best();
+                hud.gameOver = m_state == State::GameOver;
+                hud.enteringName = m_enteringName;
+                hud.nameEntry = m_nameEntry;
+                hud.highScores = m_highScores.entries();
+                hud.newRank = m_newRank;
+                hud.bannerTitle = m_bannerTitle;
+                hud.bannerText = m_bannerText;
+                hud.bannerTime = m_bannerTime;
+                hud.message = m_message;
+                hud.messageGood = m_messageGood;
+                hud.messageTime = m_messageTime;
                 hud.crystalsCollected = m_world->collectedCount();
                 hud.crystalsTotal = m_world->totalCrystals();
                 hud.elapsedSeconds = m_elapsed;
@@ -486,7 +711,7 @@ int App::run() {
             } else {
                 m_ui->begin(fb);
                 if (m_screen == TitleScreen) {
-                    menus::drawTitle(*m_ui, static_cast<float>(now));
+                    menus::drawTitle(*m_ui, static_cast<float>(now), topScoreText());
                 } else {
                     menus::drawInstructions(*m_ui, static_cast<float>(now));
                 }
@@ -508,8 +733,8 @@ int App::run() {
         ++m_frame;
         if (lastSmokeFrame) {
             const RenderStats& st = m_renderer->stats();
-            std::printf("Smoke test finished: %d frames, %d falls, %d/%d crystals | last frame: %d draw calls, "
-                        "platforms drawn %d/%d, models drawn %d/%d\n", m_frame, m_falls,
+            std::printf("Smoke test finished: level %d, %d frames, %d falls, %d lives, %d/%d crystals | last frame: %d draw calls, "
+                        "platforms drawn %d/%d, models drawn %d/%d\n", m_level.levelNumber, m_frame, m_falls, m_run.lives(),
                         m_world->collectedCount(), m_world->totalCrystals(), st.drawCalls,
                         st.platformsDrawn, st.platformsTotal, st.modelsDrawn, st.modelsTotal);
             break;

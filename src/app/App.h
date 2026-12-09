@@ -6,6 +6,8 @@
 #include "game/LevelGenerator.h"
 #include "game/OrbitCamera.h"
 #include "game/Player.h"
+#include "game/HighScores.h"
+#include "game/RunState.h"
 #include "gfx/Renderer.h"
 #include "gfx/UiRenderer.h"
 
@@ -24,6 +26,8 @@ struct AppOptions {
     // This part of the code is for the automated smoke test: render N frames, optionally save a screenshot, exit.
     int smokeTestFrames = 0;
     std::string screenshotPath;
+    int startLevel = 1; // --level N: start the run further in, to try the later platform types
+    std::string highScoreFile; // where the high-score table is saved (default: next to the game's resources)
     // Which screen to start on: "title" (default), "instructions" or "game".
     // Smoke tests start in the game unless a screen is given.
     std::string startScreen;
@@ -37,6 +41,9 @@ struct AppOptions {
 // Also: a title screen and an instructions screen before the game.
 // Milestone 4: shadows, terrain and textures, and Assimp models for the robot, crystals and portal.
 // Milestone 5: instancing and frustum culling, the in-game HUD, irrKlang sound and squash & stretch.
+// Playtest round 1: 3 lives and a score (levels cleared), game over, new platform types that
+// appear as the score rises, bonus side paths with extra lives, a sea of clouds instead of
+// the ground, and the camera turned to face the way forward after a restart or a fall.
 class App {
 public:
     App(const AppOptions& options, const std::string& resourceRoot);
@@ -44,7 +51,13 @@ public:
 
 private:
     void generate(uint32_t seed);
+    void startRun(uint32_t seed);
     void respawn();
+    void faceForward();
+    void showMessage(const std::string& text, bool good);
+    void gameOver();
+    std::string topScoreText() const; // "ABC  7" for the title screen
+    void handleNameEntry(const Input& in);
     void handleInput(float dt);
     void handleMenuInput();
     void enterScreen(int screen);
@@ -65,6 +78,7 @@ private:
     std::unique_ptr<Model> m_robotModel;    // loaded with Assimp from assets/models
     std::unique_ptr<Model> m_crystalModel;
     std::unique_ptr<Model> m_portalModel;
+    std::unique_ptr<Model> m_heartModel;    // extra-life pick-up
     std::unique_ptr<IAudio> m_audio;        // irrKlang, or silent if built without it
 
     // Screens: title -> instructions -> game. Esc goes back one step.
@@ -89,12 +103,27 @@ private:
     std::unique_ptr<Level> m_world;         // moves the platforms and keeps their collision boxes
     glm::vec3 m_prevPlayerCentre{0.0f};     // for smooth rendering between physics steps
     glm::vec3 m_checkpoint{0.0f};
+    int m_checkpointIndex = 0;              // which platform the checkpoint is on
     bool m_jumpQueued = false;
     int m_falls = 0;
 
     // Level progress
-    enum class State { Playing, Won };
+    enum class State { Playing, Won, GameOver };
     State m_state = State::Playing;
+    RunState m_run;           // lives, score (levels cleared) and best score
+    HighScoreTable m_highScores;
+    std::string m_highScoreFile;
+    bool m_enteringName = false; // typing initials on the game-over screen
+    std::string m_nameEntry;
+    int m_newRank = -1;          // where the last saved score went in the table
+
+    // Messages on screen: the level banner (and any new platform type), and short
+    // notices such as "+1 LIFE".
+    std::string m_bannerTitle, m_bannerText;
+    float m_bannerTime = 0.0f;
+    std::string m_message;
+    bool m_messageGood = true;
+    float m_messageTime = 0.0f;
     float m_elapsed = 0.0f;  // level timer; stops when the level is won
     int m_frame = 0;
 

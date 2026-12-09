@@ -38,4 +38,9 @@ glm::mat4 OrbitCamera::projection(float aspect) const {
     return glm::perspective(glm::radians(fovDegrees), aspect, nearPlane, farPlane);
 }
 
+float OrbitCamera::yawLookingAlong(const glm::vec3& direction) {
+    // At yaw 0 the camera looks towards -Z; its forward direction is (-sin yaw, 0, -cos yaw).
+    return std::atan2(-direction.x, -direction.z);
+}
+
 } // namespace sr

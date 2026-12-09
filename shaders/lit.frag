@@ -1,8 +1,8 @@
 #version 450 core
 // Blinn-Phong lighting from one shadowed directional "sun", hemisphere ambient
-// light, up to 8 point lights (crystals, portal), materials (stone platforms,
-// terrain, water, plain-coloured models), a landing marker under the player,
-// and distance fog.
+// light, up to 8 point lights (crystals, portal, hearts), materials (stone, cloud
+// and ice platforms, the sea of clouds below, plain-coloured models), a landing
+// marker under the player, and distance fog.
 
 in VS_OUT {
     vec3 worldPos;
@@ -10,15 +10,20 @@ in VS_OUT {
     vec2 uv;
     vec4 lightSpacePos;
     vec4 color;
+    vec3 texPos;
+    flat float surface;
 } fs;
 
 out vec4 FragColor;
 
 // Materials
-const int MAT_FLAT    = 0; // plain colour (models)
-const int MAT_STONE   = 1; // triplanar stone texture + moss (platforms)
-const int MAT_TERRAIN = 2; // height/slope-coloured terrain far below
-const int MAT_WATER   = 3; // animated water
+const int MAT_FLAT      = 0; // plain colour (models)
+const int MAT_STONE     = 1; // platforms: triplanar stone + moss, or cloud, or ice (fs.surface)
+const int MAT_CLOUD_SEA = 2; // the sea of clouds far below
+
+// Platform surfaces (per instance)
+const float SURFACE_CLOUD = 1.0;
+const float SURFACE_ICE   = 2.0;
 
 uniform int   uMaterial;
 uniform float uSaturation;    // 1 = normal colour, 0 = greyscale (a locked portal)
@@ -33,6 +38,8 @@ uniform vec3  uGroundAmbient;
 uniform vec3  uFogColor;
 uniform float uFogDensity;
 uniform float uTime;
+uniform float uCloudSeaHeight; // base height of the cloud sea
+uniform float uCloudSeaRelief; // how tall its billows are
 
 // Shadows
 uniform sampler2DShadow uShadowMap;
@@ -81,26 +88,15 @@ vec3 triplanar(sampler2D tex, vec3 pos, vec3 n, float scale) {
            texture(tex, pos.xy * scale).rgb * w.z;
 }
 
-// Terrain colour from height and steepness: sand, grass, rock, snow.
-vec3 terrainAlbedo(vec3 pos, vec3 n) {
-    float h = pos.y;
-    float slope = 1.0 - n.y;
-    vec3 sand  = vec3(0.62, 0.55, 0.38);
-    vec3 grass = vec3(0.10, 0.24, 0.07);
-    vec3 rock  = vec3(0.30, 0.27, 0.25);
-    vec3 snow  = vec3(0.90, 0.92, 0.95);
-    vec3 c = mix(sand, grass, smoothstep(-54.5, -52.5, h));
-    c = mix(c, rock, smoothstep(0.25, 0.45, slope));
-    c = mix(c, snow, smoothstep(-31.0, -28.0, h) * (1.0 - smoothstep(0.35, 0.6, slope)));
-    return c * (0.75 + 0.5 * texture(uDetailTex, fs.uv).r);
-}
-
-// Small moving waves: bends the normal with a few sine waves over time.
-vec3 waterNormal(vec3 pos) {
-    float t = uTime;
-    float dx = 0.05 * cos(pos.x * 0.35 + t * 1.3) + 0.03 * cos((pos.x + pos.z) * 0.6 - t * 0.9);
-    float dz = 0.05 * cos(pos.z * 0.30 + t * 1.1) + 0.03 * cos((pos.x - pos.z) * 0.5 + t * 1.7);
-    return normalize(vec3(-dx, 1.0, -dz));
+// Cloud colour: bright on the billow tops, cooler and darker down in the troughs,
+// with soft wisps from the detail texture drifting slowly across.
+vec3 cloudSeaAlbedo(vec3 pos) {
+    float h = clamp((pos.y - uCloudSeaHeight) / uCloudSeaRelief * 0.5 + 0.5, 0.0, 1.0);
+    vec3 trough = vec3(0.40, 0.48, 0.68);
+    vec3 crest  = vec3(1.00, 1.00, 1.00);
+    vec2 drift = vec2(uTime * 0.004, uTime * 0.0015);
+    float wisps = texture(uDetailTex, fs.uv * 0.35 + drift).r * 0.6 + texture(uDetailTex, fs.uv * 0.09 - drift).r * 0.4;
+    return mix(trough, crest, smoothstep(0.15, 0.85, h)) * (0.85 + 0.3 * wisps);
 }
 
 void main() {
@@ -108,27 +104,45 @@ void main() {
     vec3 albedo = fs.color.rgb;
     albedo = mix(vec3(dot(albedo, vec3(0.299, 0.587, 0.114))), albedo, uSaturation); // desaturate towards grey
 
-    if (uMaterial == MAT_STONE) {
-        albedo *= triplanar(uStoneTex, fs.worldPos, n, 0.5);
+    float specStrength = uSpecular;
+    float shininess = uShininess;
+    float wrap = 0.0; // lets light wrap around the shape: soft-looking materials (cloud)
+
+    // Edge darkening: a cheap outline that shows each platform's shape.
+    vec2 e = min(fs.uv, 1.0 - fs.uv);
+    float edge = smoothstep(0.0, 0.03, min(e.x, e.y));
+
+    if (uMaterial == MAT_STONE && fs.surface > SURFACE_ICE - 0.5) {
+        // Ice: pale, faintly showing the stone underneath, and very shiny.
+        albedo *= mix(triplanar(uStoneTex, fs.texPos, n, 0.5), vec3(1.0), 0.65);
+        albedo *= mix(0.7, 1.0, edge);
+        specStrength = 1.2;
+        shininess = 120.0;
+    } else if (uMaterial == MAT_STONE && fs.surface > SURFACE_CLOUD - 0.5) {
+        // Cloud: soft white puff with drifting wisps, no hard outline.
+        float puff = triplanar(uDetailTex, fs.texPos + vec3(uTime * 0.15, 0.0, 0.0), n, 0.25).r;
+        albedo *= 0.88 + 0.24 * puff;
+        albedo *= mix(0.7, 1.0, edge);
+        specStrength = 0.0;
+        wrap = 0.6;
+    } else if (uMaterial == MAT_STONE) {
+        // Stone, textured with fs.texPos (pinned to the platform, so it moves with it).
+        albedo *= triplanar(uStoneTex, fs.texPos, n, 0.5);
         // Moss on upward-facing surfaces.
-        float moss = smoothstep(0.7, 0.95, n.y) * (0.55 + 0.45 * texture(uDetailTex, fs.worldPos.xz * 0.15).r);
+        float moss = smoothstep(0.7, 0.95, n.y) * (0.55 + 0.45 * texture(uDetailTex, fs.texPos.xz * 0.15).r);
         albedo = mix(albedo, vec3(0.13, 0.26, 0.07), moss * 0.6);
-        // Darken near the edges of each face: a cheap outline that shows the shape.
-        vec2 e = min(fs.uv, 1.0 - fs.uv);
-        float edge = smoothstep(0.0, 0.03, min(e.x, e.y));
         albedo *= mix(0.55, 1.0, edge);
-    } else if (uMaterial == MAT_TERRAIN) {
-        albedo = terrainAlbedo(fs.worldPos, n);
-    } else if (uMaterial == MAT_WATER) {
-        n = waterNormal(fs.worldPos);
+    } else if (uMaterial == MAT_CLOUD_SEA) {
+        albedo = cloudSeaAlbedo(fs.worldPos);
+        wrap = 0.35;
     }
 
     // Sun: diffuse + Blinn-Phong specular, dimmed by the shadow map
     vec3 V = normalize(uCameraPos - fs.worldPos);
     vec3 L = normalize(uSunDir);
     vec3 H = normalize(L + V);
-    float diff = max(dot(n, L), 0.0);
-    float spec = pow(max(dot(n, H), 0.0), uShininess) * uSpecular * step(0.0, diff);
+    float diff = max((dot(n, L) + wrap) / (1.0 + wrap), 0.0);
+    float spec = pow(max(dot(n, H), 0.0), shininess) * specStrength * step(0.0, diff);
     vec3 color = (albedo * diff + vec3(spec)) * uSunColor * shadowFactor(n);
 
     // Hemisphere ambient: sky colour from above, ground bounce from below.
@@ -143,7 +157,7 @@ void main() {
         vec3 l = toLight / d;
         float att = pow(clamp(1.0 - (d * d) / (r * r), 0.0, 1.0), 2.0);
         float pd = max(dot(n, l), 0.0);
-        float ps = pow(max(dot(n, normalize(l + V)), 0.0), uShininess) * uSpecular;
+        float ps = pow(max(dot(n, normalize(l + V)), 0.0), shininess) * specStrength;
         color += (albedo * pd + vec3(ps)) * uPointLightColor[i] * att;
     }
 
@@ -160,10 +174,13 @@ void main() {
 
     color += uEmissive;
 
-    if (uMaterial == MAT_WATER) {
-        // Fresnel: water reflects more sky at grazing angles.
+    if (uMaterial == MAT_STONE && fs.surface > SURFACE_ICE - 0.5) {
+        // Fresnel: ice reflects more sky at grazing angles.
         float fresnel = pow(1.0 - max(dot(n, V), 0.0), 4.0);
-        color = mix(color, uFogColor * 1.1, 0.25 + 0.6 * fresnel);
+        color = mix(color, uFogColor * 1.1, 0.15 + 0.5 * fresnel);
+    }
+    if (uMaterial == MAT_CLOUD_SEA) {
+        color += vec3(0.05, 0.06, 0.08); // clouds glow faintly with scattered light
     }
 
     // Exponential-squared fog towards the horizon colour.

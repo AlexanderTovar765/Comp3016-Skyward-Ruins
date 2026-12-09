@@ -4,7 +4,7 @@
 
 namespace sr {
 
-enum class Sound { Jump, Land, Collect, Bounce, Fall, PortalOpen, Win };
+enum class Sound { Jump, Land, Collect, Bounce, Fall, PortalOpen, Win, ExtraLife, Crumble, GameOver };
 
 // Audio interface. The game only talks to this, so the irrKlang backend can
 // be swapped for a silent one (no SDK installed, automated tests) without

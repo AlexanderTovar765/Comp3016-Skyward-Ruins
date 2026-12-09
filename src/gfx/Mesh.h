@@ -10,6 +10,10 @@ namespace sr {
 struct InstanceData {
     glm::mat4 model;
     glm::vec4 color;
+    // xyz: the platform's resting centre, so its texture stays fixed to it while it moves
+    // (playtest round 1: the texture used to slide across moving platforms).
+    // w: surface look (0 = stone, 1 = cloud, 2 = ice).
+    glm::vec4 extra;
 };
 
 // This part of the code is for the GPU copy of a MeshData: owns a VAO + vertex buffer + index buffer.
@@ -30,7 +34,7 @@ public:
     void drawInstanced(GLsizei instanceCount, GLuint baseInstance = 0) const;
 
     // Binds `instanceBuffer` (an array of InstanceData) to attribute locations
-    // 3-6 (mat4 model) and 7 (vec4 colour), advancing once per instance.
+    // 3-6 (mat4 model), 7 (vec4 colour) and 8 (vec4 extra), advancing once per instance.
     void attachInstanceBuffer(GLuint instanceBuffer) const;
 
     GLsizei indexCount() const { return m_indexCount; }

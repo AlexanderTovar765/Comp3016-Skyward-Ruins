@@ -17,7 +17,7 @@ int HighScoreTable::insert(const std::string& initials, int score) {
     if (!qualifies(score)) {
         return -1;
     }
-    // Find the first entry with a lower score: the new one goes just before it.
+    // This part of the code is for finding the first entry with a lower score: the new one goes just before it.
     size_t pos = 0;
     while (pos < m_entries.size() && m_entries[pos].score >= score) {
         ++pos;
@@ -44,7 +44,7 @@ bool HighScoreTable::load(const std::string& path) {
     m_entries.clear();
     std::ifstream file(path);
     if (!file) {
-        return true; // no file yet: nobody has set a high score
+        return true; // This part of the code reads no file yet: nobody has set a high score
     }
     std::string line;
     while (std::getline(file, line)) {
@@ -72,4 +72,4 @@ bool HighScoreTable::save(const std::string& path) const {
     return static_cast<bool>(file);
 }
 
-} // namespace sr
+} // This part of the code is for the namespace sr

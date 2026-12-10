@@ -1,5 +1,6 @@
 #include "app/Hud.h"
 #include "gfx/UiRenderer.h"
+#include "util/PixelFont.h"
 
 #include <algorithm>
 #include <cmath>
@@ -55,17 +56,31 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
     // Lives, time, level and score (top-right).
     const std::string clock = formatTime(s.elapsedSeconds);
     const float right = screen.x - margin;
-    ui.rect(right - 230.0f * k, screen.y - margin - 112.0f * k, 238.0f * k, 120.0f * k, kPanel);
+    // Up to 5 lives are shown as hearts; more than that as one heart and a count ("& X7"),
+    // so the panel never grows off the screen.
     std::string hearts;
-    for (int i = 0; i < s.lives; ++i) {
-        hearts += i == 0 ? "&" : " &";
+    if (s.lives <= 5) {
+        for (int i = 0; i < s.lives; ++i) {
+            hearts += i == 0 ? "&" : " &";
+        }
+    } else {
+        hearts = "& X" + std::to_string(s.lives);
     }
+    const std::string levelLine = "LEVEL " + std::to_string(s.level) + "   SCORE " + std::to_string(s.score);
+    // The panel is sized to fit its widest line (measured with the pixel font), plus padding,
+    // so long level and score numbers stay inside it.
+    const float heartsW = static_cast<float>(pixelfont::textWidth(hearts)) * 4.0f * k;
+    const float clockW = static_cast<float>(pixelfont::textWidth(clock)) * 4.0f * k;
+    const float levelW = static_cast<float>(pixelfont::textWidth(levelLine)) * 2.5f * k;
+    const float pad = 14.0f * k;
+    const float panelW = std::max({heartsW, clockW, levelW, 200.0f * k}) + 2.0f * pad;
+    const float panelH = 128.0f * k;
+    ui.rect(right + pad * 0.6f - panelW, screen.y - margin - panelH + pad, panelW, panelH, kPanel);
     const bool lastLife = s.lives == 1 && !s.gameOver;
     ui.shadowedText(hearts, right, screen.y - margin - 28.0f * k, 4.0f * k,
                     lastLife ? withAlpha(kHeart, 0.4f + 0.6f * pulse) : kHeart, Align::Right);
     ui.shadowedText(clock, right, screen.y - margin - 66.0f * k, 4.0f * k, kWhite, Align::Right);
-    ui.shadowedText("LEVEL " + std::to_string(s.level) + "   SCORE " + std::to_string(s.score), right,
-                    screen.y - margin - 98.0f * k, 2.5f * k, kSoft, Align::Right);
+    ui.shadowedText(levelLine, right, screen.y - margin - 98.0f * k, 2.5f * k, kSoft, Align::Right);
 
     // Portal status (top-centre) once it opens.
     if (s.portalOpen && !s.won) {

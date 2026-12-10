@@ -176,6 +176,17 @@ Each entry has the same fields. The **"I changed / decided"** and **"I learned"*
 - **I changed / decided:**
 - **I learned:**
 
+### 10. HUD fixes from my own playing (10 Dec)
+
+- **I noticed:** the top-right panel was too small for the "LEVEL … SCORE …" line, and the HUD had no way to show more than 5 lives.
+- **The AI changed:**
+  - The panel now measures its text with the pixel font and sizes itself to fit.
+  - The life cap went from 5 to 9. Above 5 lives the HUD shows a heart and a count (e.g. "♥ X7").
+  - The lives test now fills up to the cap instead of assuming 5.
+- **Checked by:** AI: 45 tests passing; screenshots with 3, 5, 7 and 9 lives up to level 124 and score 123. Me: ☐ checked in VS 2022.
+- **I changed / decided:**
+- **I learned:**
+
 ---
 
 ## Lecture notes (study aid, not submitted code)

@@ -9,7 +9,7 @@ namespace sr {
 class RunState {
 public:
     static constexpr int kStartLives = 3;
-    static constexpr int kMaxLives = 5; // extra-life hearts can't take you past this
+    static constexpr int kMaxLives = 9; // extra-life hearts can't take you past this (HUD shows "& X9" above 5)
 
     // Starts a fresh run: full lives, score 0, level 1. The best score is kept.
     void newRun(int startLevel = 1);

@@ -642,8 +642,11 @@ TEST(run_has_three_lives_and_scores_levels_cleared) {
     CHECK(!run.loseLife());
     CHECK(run.gainLife());          // extra-life heart
     CHECK(run.lives() == 3);
-    CHECK(run.gainLife() && run.gainLife());
+    while (run.lives() < RunState::kMaxLives) {
+        CHECK(run.gainLife());
+    }
     CHECK(!run.gainLife());         // capped at the maximum
+    CHECK(RunState::kMaxLives > 5); // more than 5 is possible (the HUD switches to "& X6")
     CHECK(run.lives() == RunState::kMaxLives);
     run.levelCleared();
     run.levelCleared();

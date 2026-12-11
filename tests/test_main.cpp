@@ -13,6 +13,8 @@
 #include "game/Player.h"
 #include "game/Primitives.h"
 #include "game/HighScores.h"
+#include "game/Lighthouse.h"
+#include "game/Story.h"
 #include "game/RunState.h"
 #include "util/Noise.h"
 #include "util/PixelFont.h"
@@ -900,6 +902,73 @@ TEST(high_scores_survive_saving_and_loading) {
     CHECK(loaded.entries()[0].initials == "QQQ");
     CHECK(loaded.entries()[1].initials == "AB" && loaded.entries()[1].score == 2);
     std::remove(path.c_str());
+}
+
+// ---------------------------------------------------------------- Lightkeeper update
+
+TEST(lighthouse_burns_down_and_the_dark_takes_a_life) {
+    Lighthouse lh;
+    lh.reset(10.0f);
+    CHECK_NEAR(lh.fraction(), 1.0f, 1e-6f);
+    const float dt = 1.0f / 120.0f;
+    int wentOut = 0;
+    float t = 0.0f;
+    while (t < 9.9f) {
+        wentOut += lh.update(dt) ? 1 : 0;
+        t += dt;
+    }
+    CHECK(wentOut == 0);
+    CHECK(lh.fraction() < 0.02f);
+    for (int i = 0; i < 30; ++i) {
+        wentOut += lh.update(dt) ? 1 : 0;
+    }
+    CHECK(wentOut == 1);                                            // goes out once...
+    CHECK(lh.fraction() > Lighthouse::kRekindleFraction - 0.05f);   // ...and is rekindled part-way
+    lh.addFuel(100.0f);
+    CHECK_NEAR(lh.fuel(), lh.maxFuel(), 1e-5f);                     // never above full
+    // Longer levels get more fuel.
+    CHECK(Lighthouse::fuelFor(30) > Lighthouse::fuelFor(20));
+}
+
+TEST(lighthouse_ignites_and_stops_burning) {
+    Lighthouse lh;
+    lh.reset(5.0f);
+    lh.update(1.0f);
+    lh.ignite();
+    CHECK(lh.ignited() && !lh.fullyLit());
+    const float fuel = lh.fuel();
+    float t = 0.0f;
+    bool wentOut = false;
+    while (t < Lighthouse::kIgnitionTime + 1.0f) {
+        wentOut = wentOut || lh.update(1.0f / 120.0f);
+        t += 1.0f / 120.0f;
+    }
+    CHECK(!wentOut);                       // a lit lighthouse can't go out...
+    CHECK_NEAR(lh.fuel(), fuel, 1e-6f);    // ...or burn fuel
+    CHECK(lh.fullyLit());
+    CHECK_NEAR(lh.ignition(), 1.0f, 1e-6f);
+    lh.reset(5.0f);                        // the next level starts dark again
+    CHECK(!lh.ignited() && lh.ignition() == 0.0f);
+}
+
+TEST(story_text_uses_only_characters_the_font_can_draw) {
+    std::vector<std::string> all = story::intro();
+    for (int level = 1; level <= 25; ++level) {
+        CHECK(!story::relitLine(level).empty());
+        all.push_back(story::relitLine(level));
+    }
+    CHECK(story::relitLine(1) != story::relitLine(2));
+    CHECK(story::relitLine(1) == story::relitLine(11)); // repeats after the last line
+    int missing = 0;
+    for (const std::string& line : all) {
+        for (char c : line) {
+            if (c != ' ' && pixelfont::glyph(c) == nullptr) {
+                ++missing;
+                std::printf("    no glyph for '%c' in: %s\n", c, line.c_str());
+            }
+        }
+    }
+    CHECK(missing == 0);
 }
 
 } // This part of the code is for the namespace

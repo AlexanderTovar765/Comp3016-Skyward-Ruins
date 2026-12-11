@@ -8,6 +8,10 @@ Writes:
   assets/models/crystal.obj|.mtl  hexagonal bipyramid collectable
   assets/models/portal.obj|.mtl   exit portal ring with a glowing core
   assets/models/heart.obj|.mtl    extra-life pick-up (playtest round 1)
+  assets/models/lighthouse.obj|.mtl       lighthouse tower at the end of each level (Lightkeeper update)
+  assets/models/lighthouse_lamp.obj|.mtl  its lamp, drawn separately so it can light up
+  assets/models/orb.obj|.mtl      a light particle (also used for glow halos)
+  assets/models/beam.obj|.mtl     open cone for the lighthouse beam (drawn with additive blending)
   assets/sounds/*.wav             synthesised 16-bit mono sound effects
 """
 
@@ -48,6 +52,52 @@ class ObjBuilder:
     def quad(self, a, b, c, d):
         self.tri(a, b, c)
         self.tri(a, c, d)
+
+    def tri_out(self, a, b, c, outward, normals=None):
+        """A triangle that faces `outward`: the winding is swapped if needed."""
+        u = [b[i] - a[i] for i in range(3)]
+        w = [c[i] - a[i] for i in range(3)]
+        n = [u[1] * w[2] - u[2] * w[1], u[2] * w[0] - u[0] * w[2], u[0] * w[1] - u[1] * w[0]]
+        if sum(n[i] * outward[i] for i in range(3)) < 0:
+            b, c = c, b
+            if normals is not None:
+                normals = [normals[0], normals[2], normals[1]]
+        self.tri(a, b, c, normals)
+
+    def frustum(self, y0, y1, r0, r1, seg=16, caps=True):
+        """A (possibly tapered) cylinder around the Y axis, with smooth sides."""
+        slope = (r0 - r1) / max(y1 - y0, 1e-6)
+        for i in range(seg):
+            a0, a1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg
+            def pt(r, y, a):
+                return (r * math.cos(a), y, r * math.sin(a))
+            def nrm(a):
+                return norm([math.cos(a), slope, math.sin(a)])
+            p00, p01 = pt(r0, y0, a0), pt(r0, y0, a1)
+            p10, p11 = pt(r1, y1, a0), pt(r1, y1, a1)
+            mid = (a0 + a1) / 2
+            out = (math.cos(mid), 0, math.sin(mid))
+            self.tri_out(p00, p01, p11, out, [nrm(a0), nrm(a1), nrm(a1)])
+            self.tri_out(p00, p11, p10, out, [nrm(a0), nrm(a1), nrm(a0)])
+            if caps:
+                self.tri_out((0, y1, 0), p10, p11, (0, 1, 0), [[0, 1, 0]] * 3)
+                self.tri_out((0, y0, 0), p00, p01, (0, -1, 0), [[0, -1, 0]] * 3)
+
+    def sphere(self, centre, r, lat=10, lon=16):
+        cx, cy, cz = centre
+        def pt(i, j):
+            th, ph = math.pi * i / lat, 2 * math.pi * j / lon
+            n = [math.sin(th) * math.cos(ph), math.cos(th), math.sin(th) * math.sin(ph)]
+            return (cx + r * n[0], cy + r * n[1], cz + r * n[2]), n
+        for i in range(lat):
+            for j in range(lon):
+                (a, na), (b, nb) = pt(i, j), pt(i + 1, j)
+                (c, nc), (d, nd) = pt(i + 1, j + 1), pt(i, j + 1)
+                out = [(na[k] + nb[k] + nc[k] + nd[k]) / 4 for k in range(3)]
+                if i != lat - 1:
+                    self.tri_out(a, b, c, out, [na, nb, nc])
+                if i != 0:
+                    self.tri_out(a, c, d, out, [na, nc, nd])
 
     def box(self, lo, hi):
         x0, y0, z0 = lo
@@ -179,6 +229,73 @@ def make_heart():
     o.save("heart", {"heart": ((1.00, 0.25, 0.35), (0.45, 0.05, 0.10))})
 
 
+def make_lighthouse():
+    """Lightkeeper update: a striped lighthouse tower, feet at y = 0. The lamp is a separate
+    model (lighthouse_lamp) so the game can light it up on its own."""
+    o = ObjBuilder()
+    o.material("stone")
+    o.frustum(0.0, 0.3, 1.05, 1.0, 20)                      # plinth
+    bands = [(0.3, 1.1), (1.1, 1.9), (1.9, 2.7), (2.7, 3.5), (3.5, 4.4)]
+    for k, (y0, y1) in enumerate(bands):                     # tapering striped tower
+        r0 = 0.85 - 0.25 * (y0 - 0.3) / 4.1
+        r1 = 0.85 - 0.25 * (y1 - 0.3) / 4.1
+        o.material("white" if k % 2 == 0 else "red")
+        o.frustum(y0, y1, r0, r1, 20, caps=False)
+    o.material("metal")
+    o.frustum(4.4, 4.55, 0.98, 0.98, 20)                    # gallery
+    o.frustum(4.55, 4.62, 0.45, 0.45, 12)                   # lamp floor
+    for i in range(8):                                       # lantern-room posts (the lamp shows between them)
+        a = 2 * math.pi * i / 8
+        x, z = 0.48 * math.cos(a), 0.48 * math.sin(a)
+        o.box((x - 0.035, 4.55, z - 0.035), (x + 0.035, 5.35, z + 0.035))
+    o.material("red")
+    o.frustum(5.35, 5.45, 0.62, 0.62, 16)                   # roof rim
+    o.frustum(5.45, 6.0, 0.62, 0.05, 16)                    # roof cone
+    o.material("metal")
+    o.sphere((0, 6.05, 0), 0.08, 6, 8)
+    o.material("window")                                     # two small windows and a door
+    o.box((-0.12, 1.5, 0.74), (0.12, 1.85, 0.80))
+    o.box((-0.10, 3.0, 0.66), (0.10, 3.3, 0.72))
+    o.box((-0.22, 0.3, 0.80), (0.22, 1.0, 0.88))
+    o.save("lighthouse", {
+        "stone": ((0.42, 0.40, 0.38), (0, 0, 0)),
+        "white": ((0.88, 0.86, 0.80), (0, 0, 0)),
+        "red": ((0.72, 0.16, 0.14), (0, 0, 0)),
+        "metal": ((0.16, 0.17, 0.20), (0, 0, 0)),
+        "window": ((0.10, 0.09, 0.08), (0.35, 0.22, 0.08)),
+    })
+
+    lamp = ObjBuilder()
+    lamp.material("lamp")
+    lamp.sphere((0, 0, 0), 0.3, 10, 16)
+    lamp.save("lighthouse_lamp", {"lamp": ((1.0, 0.92, 0.70), (1.0, 0.80, 0.45))})
+
+
+def make_orb():
+    """A light particle: a small glowing sphere. Also used, scaled up, for soft glow halos."""
+    o = ObjBuilder()
+    o.material("light")
+    o.sphere((0, 0, 0), 0.2, 10, 16)
+    o.save("orb", {"light": ((1.0, 0.95, 0.80), (1.0, 0.85, 0.55))})
+
+
+def make_beam():
+    """An open cone, tip at the origin, 1 long along +X, radius 1 at the end. Scaled by the
+    game into a lighthouse beam and drawn with additive blending."""
+    o = ObjBuilder()
+    o.material("beam")
+    seg = 24
+    for i in range(seg):
+        a0, a1 = 2 * math.pi * i / seg, 2 * math.pi * (i + 1) / seg
+        p0 = (1.0, math.cos(a0), math.sin(a0))
+        p1 = (1.0, math.cos(a1), math.sin(a1))
+        n0 = norm([-0.7, math.cos(a0), math.sin(a0)])
+        n1 = norm([-0.7, math.cos(a1), math.sin(a1)])
+        mid = (a0 + a1) / 2
+        o.tri_out((0, 0, 0), p0, p1, (0, math.cos(mid), math.sin(mid)), [norm([-0.7, math.cos(mid), math.sin(mid)]), n0, n1])
+    o.save("beam", {"beam": ((1.0, 0.9, 0.6), (1.0, 0.9, 0.6))})
+
+
 # --------------------------------------------------------------------------- WAV synthesis
 
 RATE = 22050
@@ -264,6 +381,9 @@ def main():
     make_crystal()
     make_portal()
     make_heart()
+    make_lighthouse()
+    make_orb()
+    make_beam()
 
     save_wav("jump.wav", sweep(320, 720, 0.16, square))
     save_wav("land.wav", noise_burst(0.12, 0.08, seed=2))

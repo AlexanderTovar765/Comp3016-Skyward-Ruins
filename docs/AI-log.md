@@ -187,6 +187,28 @@ Each entry has the same fields. The **"I changed / decided"** and **"I learned"*
 - **I changed / decided:**
 - **I learned:**
 
+### 11. Lightkeeper update: identity and narrative (10 Dec)
+
+- **My idea:** the game felt like a tech demo. I came up with the premise:
+  - the world below the clouds is a wasteland, so people live in the sky
+  - above the clouds it is always dark, so the lighthouses must be kept lit
+  - the player is the last scavenger, collecting light particles and bringing them to the lighthouse at the end
+- **The AI suggested** ways to turn that into mechanics and visuals. I chose to cut the plan to two milestones and asked for the first.
+- **The AI produced:**
+  - a night palette with stars and a moon, blending to a warm relit palette when a lighthouse ignites (`RenderScene::worldLight`)
+  - light particles in place of crystals, and the scavenger's carried light, which grows with each particle
+  - lighthouse, lamp, orb and beam models in `gen_assets.py`
+  - an additive glow pass for halos and the sweeping beams
+  - the `Lighthouse` class (fuel, going out, ignition), the fuel meter and the ignition sequence
+  - the story card, a story line per relit lighthouse, and the new title subtitle
+  - 3 new tests (48 in total)
+- **Checked by:**
+  - AI: 48 tests passing; screenshots of every screen and every lighthouse state; a Debug build with no OpenGL errors, including during the ignition and beams; a test run with tiny fuel, so the lighthouse ran out and cost lives through to game over.
+  - Two problems were found and fixed during the checks: the night was not dark enough, and halos and the carried light clipped to white against the white tower.
+  - Me: ☐ played it in VS 2022.
+- **I changed / decided:**
+- **I learned:**
+
 ---
 
 ## Lecture notes (study aid, not submitted code)

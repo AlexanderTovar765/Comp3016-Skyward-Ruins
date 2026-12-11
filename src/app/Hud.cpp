@@ -15,9 +15,8 @@ using Align = UiRenderer::Align;
 
 const glm::vec4 kWhite(1.0f, 1.0f, 1.0f, 1.0f);
 const glm::vec4 kSoft(0.85f, 0.90f, 1.0f, 0.9f);
-const glm::vec4 kCrystal(0.35f, 0.95f, 1.0f, 1.0f);
+const glm::vec4 kCrystal(1.0f, 0.82f, 0.45f, 1.0f); // light particles (warm gold since the Lightkeeper update)
 const glm::vec4 kGold(1.0f, 0.82f, 0.35f, 1.0f);
-const glm::vec4 kPortal(0.78f, 0.60f, 1.0f, 1.0f);
 const glm::vec4 kWarning(1.0f, 0.45f, 0.40f, 1.0f);
 const glm::vec4 kPanel(0.0f, 0.0f, 0.0f, 0.35f);
 const glm::vec4 kHeart(1.0f, 0.32f, 0.40f, 1.0f);
@@ -82,10 +81,25 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
     ui.shadowedText(clock, right, screen.y - margin - 66.0f * k, 4.0f * k, kWhite, Align::Right);
     ui.shadowedText(levelLine, right, screen.y - margin - 98.0f * k, 2.5f * k, kSoft, Align::Right);
 
-    // Portal status (top-centre) once it opens.
-    if (s.portalOpen && !s.won) {
-        ui.shadowedText("PORTAL OPEN!", screen.x * 0.5f, screen.y - margin - 24.0f * k, 3.5f * k,
-                        withAlpha(kPortal, 0.6f + 0.4f * pulse), Align::Centre);
+    // The lighthouse's fuel (top-centre): a bar that drains while you play. Under a quarter
+    // it turns red and flashes. Hidden once the light is delivered.
+    if (!s.won && !s.igniting && !s.gameOver) {
+        const float barW = 320.0f * k, barH = 14.0f * k;
+        const float bx = screen.x * 0.5f - barW * 0.5f;
+        const float by = screen.y - margin - 50.0f * k;
+        const float f = std::clamp(s.lighthouseFuel, 0.0f, 1.0f);
+        const bool low = f < 0.25f;
+        ui.rect(bx - 4.0f * k, by - 4.0f * k, barW + 8.0f * k, barH + 30.0f * k, kPanel);
+        ui.rect(bx, by, barW, barH, glm::vec4(0.08f, 0.06f, 0.05f, 0.9f));
+        const glm::vec4 fill = low ? withAlpha(kHeart, 0.45f + 0.55f * pulse) : kCrystal;
+        ui.rect(bx, by, barW * f, barH, fill);
+        ui.text("LIGHTHOUSE", screen.x * 0.5f, by + barH + 5.0f * k, 2.0f * k, low ? fill : kSoft, Align::Centre);
+    }
+
+    // All the light gathered: where to take it.
+    if (s.portalOpen && !s.won && !s.igniting) {
+        ui.shadowedText("TAKE THE LIGHT TO THE LIGHTHOUSE", screen.x * 0.5f, screen.y - margin - 92.0f * k,
+                        3.0f * k, withAlpha(kCrystal, 0.6f + 0.4f * pulse), Align::Centre);
     }
 
     // Seed and hints (bottom-left).
@@ -112,20 +126,21 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
     // Touched the portal too early.
     if (s.lockedMessage > 0.0f && !s.won) {
         const float a = std::min(1.0f, s.lockedMessage); // fades out over the last second
-        ui.shadowedText("COLLECT EVERY CRYSTAL TO OPEN THE PORTAL", screen.x * 0.5f, screen.y * 0.22f,
+        ui.shadowedText("THE LIGHTHOUSE NEEDS EVERY PARTICLE OF LIGHT", screen.x * 0.5f, screen.y * 0.22f,
                         3.0f * k, withAlpha(kWarning, a), Align::Centre);
     }
 
     // Level complete.
     if (s.won) {
-        ui.rect(0.0f, 0.0f, screen.x, screen.y, glm::vec4(0.02f, 0.04f, 0.12f, 0.6f));
-        ui.shadowedText("LEVEL " + std::to_string(s.level) + " COMPLETE", screen.x * 0.5f, screen.y * 0.60f,
+        ui.rect(0.0f, 0.0f, screen.x, screen.y, glm::vec4(0.12f, 0.06f, 0.02f, 0.45f));
+        ui.shadowedText("LIGHTHOUSE " + std::to_string(s.level) + " RELIT", screen.x * 0.5f, screen.y * 0.62f,
                         7.0f * k, kGold, Align::Centre);
+        ui.shadowedText(s.relitLine, screen.x * 0.5f, screen.y * 0.53f, 3.0f * k, kWhite, Align::Centre);
         ui.shadowedText("TIME " + clock + "     FALLS " + std::to_string(s.falls), screen.x * 0.5f,
-                        screen.y * 0.48f, 4.0f * k, kWhite, Align::Centre);
-        ui.shadowedText("SCORE " + std::to_string(s.score), screen.x * 0.5f, screen.y * 0.40f, 4.0f * k, kCrystal,
-                        Align::Centre);
-        ui.shadowedText("PRESS ENTER FOR LEVEL " + std::to_string(s.level + 1), screen.x * 0.5f, screen.y * 0.26f,
+                        screen.y * 0.44f, 3.5f * k, kSoft, Align::Centre);
+        ui.shadowedText("LIGHTHOUSES RELIT " + std::to_string(s.score), screen.x * 0.5f, screen.y * 0.37f, 4.0f * k,
+                        kCrystal, Align::Centre);
+        ui.shadowedText("PRESS ENTER FOR THE NEXT LIGHTHOUSE", screen.x * 0.5f, screen.y * 0.26f,
                         3.5f * k, withAlpha(kGold, 0.35f + 0.65f * pulse), Align::Centre);
     }
 
@@ -134,7 +149,8 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
         ui.rect(0.0f, 0.0f, screen.x, screen.y, glm::vec4(0.10f, 0.02f, 0.04f, 0.65f));
         const float cx = screen.x * 0.5f;
         ui.shadowedText("GAME OVER", cx, screen.y * 0.80f, 8.0f * k, kHeart, Align::Centre);
-        ui.shadowedText("LEVELS CLEARED " + std::to_string(s.score), cx, screen.y * 0.70f, 4.5f * k, kWhite,
+        ui.shadowedText("THE DARK TAKES THE RUINS", cx, screen.y * 0.73f, 3.0f * k, kSoft, Align::Centre);
+        ui.shadowedText("LIGHTHOUSES RELIT " + std::to_string(s.score), cx, screen.y * 0.66f, 4.5f * k, kWhite,
                         Align::Centre);
 
         if (s.enteringName) {

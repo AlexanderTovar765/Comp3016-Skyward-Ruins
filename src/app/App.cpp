@@ -1,6 +1,7 @@
 #include "app/App.h"
 #include "app/Hud.h"
 #include "app/Menus.h"
+#include "game/Story.h"
 
 #include <GLFW/glfw3.h>
 #include <glad/glad.h>
@@ -21,7 +22,8 @@ constexpr float kFlySpeed = 12.0f;           // This part of the code is for the
 constexpr double kFixedStep = 1.0 / 120.0;   // physics runs at a fixed 120 Hz, whatever the frame rate
 const glm::vec3 kCameraTargetOffset(0.0f, 0.6f, 0.0f); // orbit around the player's chest, not their feet
 constexpr float kCrystalPickupRadius = 1.1f;  // distance from the player's centre that collects a crystal
-constexpr float kPortalRadius = 1.4f;         // distance from the portal's centre that counts as entering it
+constexpr float kLighthouseReach = 2.0f;      // how close (sideways) to the lighthouse counts as reaching it
+constexpr float kTowerRadius = 1.3f;          // the player is kept this far from the tower's centre
 constexpr float kHeartPickupRadius = 1.2f;    // distance from the player's centre that collects a heart
 constexpr float kIceTraction = 0.12f;         // how much grip the player has on ice (1 = normal)
 constexpr float kBannerTime = 3.0f;           // how long "LEVEL N" stays on screen
@@ -79,8 +81,10 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
       m_player(m_physics) {
     m_renderer = std::make_unique<Renderer>(resourceRoot + "shaders/");
     m_robotModel = std::make_unique<Model>(resourceRoot + "assets/models/player.obj");
-    m_crystalModel = std::make_unique<Model>(resourceRoot + "assets/models/crystal.obj");
-    m_portalModel = std::make_unique<Model>(resourceRoot + "assets/models/portal.obj");
+    m_orbModel = std::make_unique<Model>(resourceRoot + "assets/models/orb.obj");
+    m_lighthouseModel = std::make_unique<Model>(resourceRoot + "assets/models/lighthouse.obj");
+    m_lampModel = std::make_unique<Model>(resourceRoot + "assets/models/lighthouse_lamp.obj");
+    m_beamModel = std::make_unique<Model>(resourceRoot + "assets/models/beam.obj");
     m_heartModel = std::make_unique<Model>(resourceRoot + "assets/models/heart.obj");
     m_audio = createAudio(resourceRoot + "assets/sounds/");
     m_audio->startAmbience();
@@ -108,6 +112,8 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
         gameOver();
     } else if (start == "instructions") {
         enterScreen(InstructionsScreen);
+    } else if (start == "story") {
+        enterScreen(StoryScreen);
     } else {
         enterScreen(TitleScreen);
     }
@@ -117,7 +123,8 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
         "  WASD / arrows    move             Space  jump (hold for higher)\n"
         "  Mouse / Q E      orbit camera     Scroll zoom           Tab  free / capture the mouse\n"
         "  R                restart level    N / B  next / previous seed (Enter after winning)\n"
-        "  Goal: collect every crystal, then enter the portal on the purple platform\n"
+        "  Goal: gather every light particle, then carry the light to the lighthouse\n"
+        "  If the lighthouse burns out before you get there, the dark takes a life\n"
         "  You have 3 lives; your score is the number of levels you clear\n"
         "  F2               free-fly camera (WASD fly, E / Q up / down, Shift faster)\n"
         "  F1               wireframe        F3     shadows on/off  F4  landing marker on/off\n"
@@ -127,6 +134,7 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
 
 void App::enterScreen(int screen) {
     m_screen = screen;
+    m_screenStart = glfwGetTime();
     // The mouse is free on menus and captured for playing (never captured in automated tests).
     m_window.setMouseCaptured(screen == GameScreen && m_options.smokeTestFrames == 0);
     if (screen == GameScreen) {
@@ -140,12 +148,16 @@ void App::handleMenuInput() {
                       in.wasPressed(GLFW_KEY_SPACE) || in.gamepad().startPressed || in.gamepad().jumpPressed;
     const bool back = in.wasPressed(GLFW_KEY_ESCAPE) || in.wasPressed(GLFW_KEY_BACKSPACE);
 
+    // Title -> story -> instructions -> game; Esc goes back a screen (and quits from the title).
     if (m_screen == TitleScreen) {
-        if (next) enterScreen(InstructionsScreen);
+        if (next) enterScreen(StoryScreen);
         else if (back) m_window.requestClose(); // Esc on the title screen quits
+    } else if (m_screen == StoryScreen) {
+        if (next) enterScreen(InstructionsScreen);
+        else if (back) enterScreen(TitleScreen);
     } else if (m_screen == InstructionsScreen) {
         if (next) enterScreen(GameScreen);
-        else if (back) enterScreen(TitleScreen);
+        else if (back) enterScreen(StoryScreen);
     }
 }
 
@@ -175,7 +187,10 @@ void App::generate(uint32_t seed) {
     m_lockedMessage = 0.0f;
     m_messageTime = 0.0f;
 
-    m_bannerTitle = "LEVEL " + std::to_string(m_level.levelNumber);
+    // The lighthouse starts with enough fuel for a level of this length.
+    m_lighthouse.reset(Lighthouse::fuelFor(m_level.pathCount));
+
+    m_bannerTitle = "LIGHTHOUSE " + std::to_string(m_level.levelNumber);
     m_bannerText.clear();
     m_bannerTime = kBannerTime;
     std::string title, text;
@@ -254,6 +269,34 @@ void App::handleNameEntry(const Input& in) {
         }
         m_audio->play(Sound::PortalOpen);
     }
+}
+
+void App::loseLife(const std::string& reason) {
+    if (m_run.loseLife()) {
+        gameOver();
+        m_audio->play(Sound::GameOver);
+        std::printf("Game over - lighthouses relit: %d (best %d)\n", m_run.score(), m_run.best());
+        return;
+    }
+    m_audio->play(Sound::Fall);
+    const std::string left = m_run.lives() == 1 ? "LAST LIFE!" : std::to_string(m_run.lives()) + " LIVES LEFT";
+    showMessage(reason.empty() ? left : reason + " - " + left, false);
+    respawn();
+}
+
+float App::worldLight() const {
+    // Night while playing; brightening as the lighthouse ignites; relit once it's done.
+    if (m_screen != GameScreen) {
+        return 0.0f;
+    }
+    if (m_state == State::Won) {
+        return 1.0f;
+    }
+    if (m_state == State::Igniting) {
+        const float t = m_lighthouse.ignition();
+        return t * t * (3.0f - 2.0f * t); // smoothstep: eases in and out
+    }
+    return 0.0f;
 }
 
 void App::showMessage(const std::string& text, bool good) {
@@ -395,6 +438,21 @@ void App::fixedUpdate(float dt) {
     m_prevPlayerCentre = m_player.centre();
     m_bannerTime = std::max(0.0f, m_bannerTime - dt);
     m_messageTime = std::max(0.0f, m_messageTime - dt);
+
+    // The lighthouse burns down while you play. If it goes out, the dark takes a life.
+    // After the light is delivered it ignites over a few seconds, then the level is complete.
+    if (m_screen == GameScreen && (m_state == State::Playing || m_state == State::Igniting)) {
+        if (m_lighthouse.update(dt) && m_state == State::Playing) {
+            loseLife("THE DARK TOOK A LIFE");
+        }
+        if (m_state == State::Igniting && m_lighthouse.fullyLit()) {
+            m_state = State::Won;
+            m_run.levelCleared(); // +1 score; the next level will be one harder
+            m_audio->play(Sound::Win);
+            std::printf("Lighthouse %d relit in %.1f s with %d falls. Score %d. Press Enter for the next one.\n",
+                        m_level.levelNumber, m_elapsed, m_falls, m_run.score());
+        }
+    }
     if (m_state != State::Playing || m_screen != GameScreen) {
         return; // platforms keep moving; the player waits (level won, game over, or a menu is open)
     }
@@ -448,43 +506,47 @@ void App::fixedUpdate(float dt) {
         showMessage(m_run.gainLife() ? "+1 LIFE" : "LIVES FULL", true);
     }
 
-    // Crystals: collected by touching them.
+    // Light particles (the level's "crystals"): collected by touching them. Each one also
+    // feeds the lighthouse a little.
     const int before = m_world->collectedCount();
-    if (m_world->collectNear(m_player.centre(), kCrystalPickupRadius) > 0) {
+    if (const int got = m_world->collectNear(m_player.centre(), kCrystalPickupRadius); got > 0) {
         m_audio->play(Sound::Collect);
-        std::printf("Crystal %d / %d\n", m_world->collectedCount(), m_world->totalCrystals());
+        m_lighthouse.addFuel(Lighthouse::kFuelPerParticle * static_cast<float>(got));
+        std::printf("Light %d / %d\n", m_world->collectedCount(), m_world->totalCrystals());
         if (m_world->portalOpen() && before < m_world->totalCrystals()) {
             m_audio->play(Sound::PortalOpen);
-            std::printf("All crystals collected - the portal is open!\n");
+            std::printf("All the light gathered - take it to the lighthouse!\n");
         }
     }
 
-    // Portal: entering it wins the level, but only once it is open.
+    // The lighthouse: reaching it with all the light ignites it. Without all the light,
+    // the tower stays solid and the player is told why.
     m_lockedMessage = std::max(0.0f, m_lockedMessage - dt);
-    const bool atPortal = glm::length(m_player.centre() - m_world->portalPosition()) < kPortalRadius;
-    if (atPortal && !m_world->portalOpen() && m_lockedMessage <= 0.0f) {
-        m_lockedMessage = 2.5f; // tell the player why nothing happened
+    const glm::vec3 base = m_world->portalPosition();
+    glm::vec3 away = m_player.centre() - base;
+    const bool sameHeight = std::abs(away.y) < 2.5f;
+    away.y = 0.0f;
+    const float sideways = glm::length(away);
+    if (sameHeight && sideways < kLighthouseReach) {
+        if (m_world->portalOpen()) {
+            m_state = State::Igniting;
+            m_lighthouse.ignite();
+            m_audio->play(Sound::PortalOpen);
+            std::printf("The lighthouse is igniting!\n");
+        } else if (m_lockedMessage <= 0.0f) {
+            m_lockedMessage = 2.5f; // tell the player why nothing happened
+        }
     }
-    if (atPortal && m_world->portalOpen()) {
-        m_state = State::Won;
-        m_run.levelCleared(); // +1 score; the next level will be one harder
-        m_audio->play(Sound::Win);
-        std::printf("Level complete in %.1f s with %d falls. Score %d. Press Enter for the next level.\n",
-                    m_elapsed, m_falls, m_run.score());
+    if (sameHeight && sideways < kTowerRadius && m_state == State::Playing) {
+        // Keep the player outside the tower.
+        const glm::vec3 dir = sideways > 1e-4f ? away / sideways : glm::vec3(0.0f, 0.0f, 1.0f);
+        m_player.nudge(dir * (kTowerRadius - sideways));
     }
 
     // Fell off the level: lose a life, then back to the checkpoint, or game over.
     if (m_player.centre().y < m_level.killHeight) {
         ++m_falls;
-        if (m_run.loseLife()) {
-            gameOver();
-            m_audio->play(Sound::GameOver);
-            std::printf("Game over - levels cleared: %d (best %d)\n", m_run.score(), m_run.best());
-        } else {
-            m_audio->play(Sound::Fall);
-            showMessage(m_run.lives() == 1 ? "LAST LIFE!" : std::to_string(m_run.lives()) + " LIVES LEFT", false);
-            respawn();
-        }
+        loseLife("");
     }
 }
 
@@ -527,38 +589,83 @@ RenderScene App::buildScene(float time, float alpha) const {
     s.shadowFocus = centre; // the shadow map follows the player
     s.playerFeet = feet;    // for the landing marker
 
-    addCrystalsAndPortal(s);
+    s.worldLight = worldLight();
+    addPickupsAndLighthouse(s);
     return s;
 }
 
-void App::addCrystalsAndPortal(RenderScene& s) const {
+void App::addPickupsAndLighthouse(RenderScene& s) const {
     const float t = m_world->time();
     const glm::vec3 playerCentre = m_player.centre();
+    const glm::vec3 warm(1.0f, 0.78f, 0.45f); // the colour of the light in this world
+    const auto halo = [&](const glm::vec3& pos, float size, const glm::vec3& color) {
+        GlowInstance g;
+        g.model = m_orbModel.get();
+        g.transform = glm::scale(glm::translate(glm::mat4(1.0f), pos), glm::vec3(size));
+        g.color = color;
+        s.glows.push_back(g);
+    };
+    // The shader has room for 8 point lights. In the dark they matter most, so they are
+    // chosen in order of importance: the player's light, the lighthouse, hearts, then
+    // the nearest light particles.
+    std::vector<PointLight> lights;
 
-    // Crystals bob and spin; a collected crystal swells and shrinks away over 0.3 s.
-    // Each uncollected crystal is also a small light; the nearest ones are used (the shader allows 8).
-    std::vector<std::pair<float, PointLight>> crystalLights;
-    const auto& crystals = m_world->crystals();
-    for (size_t i = 0; i < crystals.size(); ++i) {
-        const Level::Crystal& c = crystals[i];
-        float scale = 1.0f;
-        if (c.collected) {
-            const float age = t - c.collectedAt;
-            if (age > 0.3f) continue;
-            scale = (1.0f + age * 4.0f) * (1.0f - age / 0.3f);
-        }
-        const float phase = static_cast<float>(i);
-        const glm::vec3 pos = c.position + glm::vec3(0.0f, 0.15f * std::sin(t * 2.0f + phase), 0.0f);
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), pos);
-        m = glm::rotate(m, t * 1.5f + phase, glm::vec3(0.0f, 1.0f, 0.0f));
-        s.models.push_back({m_crystalModel.get(), glm::scale(m, glm::vec3(scale))});
-        if (!c.collected) {
-            crystalLights.push_back({glm::length(pos - playerCentre), {pos, glm::vec3(0.25f, 0.85f, 1.1f) * 1.6f, 5.0f}});
+    // The light the scavenger carries: a small orb floating above it that grows brighter
+    // and lights a wider circle with every particle gathered.
+    const float carried = m_world->totalCrystals() > 0
+                              ? static_cast<float>(m_world->collectedCount()) / static_cast<float>(m_world->totalCrystals())
+                              : 0.0f;
+    if (m_screen == GameScreen && m_state == State::Playing) { // gone once delivered to the lighthouse
+        const glm::vec3 lantern = playerCentre + glm::vec3(0.0f, 1.3f + 0.08f * std::sin(t * 3.0f), 0.0f);
+        const float orb = 0.5f + 0.5f * carried;
+        ModelInstance core{m_orbModel.get(), glm::scale(glm::translate(glm::mat4(1.0f), lantern), glm::vec3(orb))};
+        core.glowScale = 0.35f + 0.25f * carried;
+        s.models.push_back(core);
+        halo(lantern, orb * 2.5f, warm * (0.1f + 0.25f * carried));
+        lights.push_back({lantern, warm * (0.7f + 1.0f * carried), 5.0f + 7.0f * carried});
+    }
+
+    // The lighthouse on the goal platform. Its lamp is a weak, flickering ember that fades
+    // as the fuel burns down; when the light is delivered it ignites, two beams sweep
+    // round, and its light reaches across the level.
+    const glm::vec3 base = m_world->portalPosition() - glm::vec3(0.0f, 1.6f, 0.0f); // goal platform top
+    glm::mat4 tower = glm::translate(glm::mat4(1.0f), base);
+    tower = glm::rotate(tower, m_world->portalYaw(), glm::vec3(0.0f, 1.0f, 0.0f)); // door faces the path
+    s.models.push_back({m_lighthouseModel.get(), tower});
+
+    const glm::vec3 lampPos = base + glm::vec3(0.0f, 4.95f, 0.0f);
+    const float lit = m_lighthouse.ignited() ? m_lighthouse.ignition() : 0.0f;
+    const bool ready = m_world->portalOpen() && !m_lighthouse.ignited();
+    const float flicker = 0.85f + 0.15f * std::sin(t * 9.0f) * std::sin(t * 5.3f);
+    const float ember = (0.12f + 0.45f * m_lighthouse.fraction()) * flicker;
+    ModelInstance lamp{m_lampModel.get(), glm::translate(glm::mat4(1.0f), lampPos)};
+    lamp.glowScale = lit > 0.0f ? 0.3f + 0.9f * lit : ember;
+    if (ready) {
+        lamp.extraEmissive = warm * (0.25f + 0.25f * std::sin(t * 4.0f)); // pulses: "bring the light here"
+    }
+    s.models.push_back(lamp);
+    halo(lampPos, 1.6f + 3.0f * lit, warm * (lit > 0.0f ? 0.3f + 0.6f * lit : 0.4f * ember));
+    lights.push_back({lampPos, lit > 0.0f ? warm * (1.2f + 3.0f * lit) : glm::vec3(0.9f, 0.35f, 0.12f) * ember * 2.0f,
+                      6.0f + 34.0f * lit});
+    if (lit > 0.0f) {
+        const float beamLength = 40.0f;
+        for (int k = 0; k < 2; ++k) {
+            glm::mat4 m = glm::translate(glm::mat4(1.0f), lampPos);
+            m = glm::rotate(m, t * 0.9f + 3.14159f * static_cast<float>(k), glm::vec3(0.0f, 1.0f, 0.0f));
+            m = glm::rotate(m, -0.06f, glm::vec3(0.0f, 0.0f, 1.0f)); // tilted slightly down
+            m = glm::scale(m, glm::vec3(beamLength, 3.5f, 3.5f));
+            GlowInstance beam;
+            beam.model = m_beamModel.get();
+            beam.transform = m;
+            beam.color = warm * 0.6f * lit;
+            beam.beam = true;
+            beam.origin = lampPos;
+            beam.length = beamLength;
+            s.glows.push_back(beam);
         }
     }
 
     // Extra-life hearts: spin and bob above the end of bonus paths, with a soft red light.
-    std::vector<std::pair<float, PointLight>> heartLights;
     const auto& hearts = m_world->hearts();
     for (size_t i = 0; i < hearts.size(); ++i) {
         const Level::Crystal& h = hearts[i];
@@ -574,30 +681,43 @@ void App::addCrystalsAndPortal(RenderScene& s) const {
         m = glm::scale(m, glm::vec3(scale * (1.0f + 0.08f * std::sin(t * 6.0f)))); // a gentle heartbeat
         s.models.push_back({m_heartModel.get(), m});
         if (!h.collected) {
-            s.lights.push_back({pos, glm::vec3(1.4f, 0.25f, 0.35f), 5.0f});
+            halo(pos, 3.0f, glm::vec3(0.8f, 0.15f, 0.2f) * 0.5f);
+            lights.push_back({pos, glm::vec3(1.4f, 0.25f, 0.35f), 5.0f});
         }
     }
 
-    // Portal: grey and slow while locked; purple, glowing and spinning faster once every
-    // crystal is collected. It also lights its platform (red while locked).
-    const bool open = m_world->portalOpen();
-    glm::mat4 portal = glm::translate(glm::mat4(1.0f), m_world->portalPosition());
-    portal = glm::rotate(portal, m_world->portalYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
-    portal = glm::rotate(portal, t * (open ? 1.5f : 0.3f), glm::vec3(0.0f, 0.0f, 1.0f));
-    ModelInstance portalInst{m_portalModel.get(), portal};
-    portalInst.tint = open ? glm::vec3(1.0f) : glm::vec3(0.6f);
-    portalInst.extraEmissive = open ? glm::vec3(0.25f, 0.1f, 0.5f) * (0.8f + 0.2f * std::sin(t * 4.0f))
-                                    : glm::vec3(0.06f, 0.0f, 0.0f);
-    portalInst.glowScale = open ? 1.0f : 0.0f;  // a locked portal's centre is dark, not glowing
-    portalInst.saturation = open ? 1.0f : 0.1f; // and nearly grey, so "locked" reads at a glance
-    s.models.push_back(portalInst);
-    s.lights.push_back({m_world->portalPosition(), open ? glm::vec3(0.8f, 0.4f, 1.6f) : glm::vec3(0.5f, 0.08f, 0.05f), 9.0f});
-
-    std::sort(crystalLights.begin(), crystalLights.end(),
-              [](const auto& a, const auto& b) { return a.first < b.first; });
-    for (size_t i = 0; i < crystalLights.size() && s.lights.size() < 8; ++i) {
-        s.lights.push_back(crystalLights[i].second);
+    // Light particles: small glowing orbs that drift up and down, each with a halo and a
+    // little light of its own. A collected one swells and fades away over 0.3 s.
+    std::vector<std::pair<float, PointLight>> particleLights;
+    const auto& particles = m_world->crystals();
+    for (size_t i = 0; i < particles.size(); ++i) {
+        const Level::Crystal& c = particles[i];
+        float scale = 1.0f;
+        if (c.collected) {
+            const float age = t - c.collectedAt;
+            if (age > 0.3f) continue;
+            scale = (1.0f + age * 4.0f) * (1.0f - age / 0.3f);
+        }
+        const float phase = static_cast<float>(i);
+        const glm::vec3 pos = c.position + glm::vec3(0.0f, 0.2f * std::sin(t * 1.7f + phase), 0.0f);
+        const float pulse = 1.0f + 0.12f * std::sin(t * 4.0f + phase * 1.7f);
+        ModelInstance orb{m_orbModel.get(), glm::scale(glm::translate(glm::mat4(1.0f), pos), glm::vec3(scale * pulse))};
+        orb.glowScale = 0.55f; // golden rather than burnt-out white
+        s.models.push_back(orb);
+        halo(pos, 2.4f * scale * pulse, warm * 0.25f);
+        if (!c.collected) {
+            particleLights.push_back({glm::length(pos - playerCentre), {pos, warm * 1.5f, 5.0f}});
+        }
     }
+    std::sort(particleLights.begin(), particleLights.end(),
+              [](const auto& a, const auto& b) { return a.first < b.first; });
+    for (const auto& pl : particleLights) {
+        lights.push_back(pl.second);
+    }
+    if (lights.size() > 8) {
+        lights.resize(8);
+    }
+    s.lights.insert(s.lights.end(), lights.begin(), lights.end());
 }
 
 void App::updateTitle(float frameDt) {
@@ -702,6 +822,9 @@ int App::run() {
                 hud.falls = m_falls;
                 hud.seed = m_options.seed;
                 hud.portalOpen = m_world->portalOpen();
+                hud.lighthouseFuel = m_lighthouse.fraction();
+                hud.igniting = m_state == State::Igniting;
+                hud.relitLine = story::relitLine(hud.level);
                 hud.won = m_state == State::Won;
                 hud.lockedMessage = m_lockedMessage;
                 hud.muted = m_audio->isMuted();
@@ -712,6 +835,8 @@ int App::run() {
                 m_ui->begin(fb);
                 if (m_screen == TitleScreen) {
                     menus::drawTitle(*m_ui, static_cast<float>(now), topScoreText());
+                } else if (m_screen == StoryScreen) {
+                    menus::drawStory(*m_ui, static_cast<float>(now - m_screenStart));
                 } else {
                     menus::drawInstructions(*m_ui, static_cast<float>(now));
                 }

@@ -36,7 +36,10 @@ struct HudState {
     float elapsedSeconds = 0.0f;
     int falls = 0;
     uint32_t seed = 1;
-    bool portalOpen = false;
+    bool portalOpen = false;    // all the light gathered: take it to the lighthouse
+    float lighthouseFuel = 1.0f; // 0..1: how much longer the lighthouse will burn
+    bool igniting = false;       // the lighthouse is coming to life
+    std::string relitLine;       // the story line for the level-complete screen
     bool won = false;
     float lockedMessage = 0.0f; // seconds left to show "collect every crystal first"
     bool muted = false;

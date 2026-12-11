@@ -1,4 +1,5 @@
 #include "app/Menus.h"
+#include "game/Story.h"
 #include "gfx/UiRenderer.h"
 
 #include <algorithm>
@@ -17,6 +18,10 @@ const glm::vec4 kAccent(0.35f, 0.95f, 1.0f, 1.0f); // crystal cyan
 const glm::vec4 kGold(1.0f, 0.82f, 0.35f, 1.0f);
 
 // Fades between 35% and 100% opacity so "press Enter" prompts catch the eye.
+glm::vec4 withAlpha(const glm::vec4& c, float a) {
+    return {c.r, c.g, c.b, c.a * a};
+}
+
 glm::vec4 blink(const glm::vec4& c, float time) {
     return {c.r, c.g, c.b, 0.35f + 0.65f * (0.5f + 0.5f * std::sin(time * 4.0f))};
 }
@@ -35,7 +40,7 @@ void drawTitle(UiRenderer& ui, float time, const std::string& topScore) {
     const float bob = 6.0f * k * std::sin(time * 1.5f);
     ui.shadowedText("SKYWARD", cx, s.y * 0.66f + bob, 11.0f * k, kWhite, Align::Centre);
     ui.shadowedText("RUINS", cx, s.y * 0.50f + bob, 11.0f * k, kAccent, Align::Centre);
-    ui.shadowedText("A PROCEDURAL PLATFORMER ABOVE THE CLOUDS", cx, s.y * 0.42f, 3.0f * k, kSoft, Align::Centre);
+    ui.shadowedText("THE LAST LIGHTKEEPER", cx, s.y * 0.42f, 3.5f * k, glm::vec4(1.0f, 0.82f, 0.45f, 1.0f), Align::Centre);
 
     if (!topScore.empty()) {
         ui.shadowedText("HIGH SCORE  " + topScore, cx, s.y * 0.33f, 3.0f * k, kGold, Align::Centre);
@@ -44,6 +49,26 @@ void drawTitle(UiRenderer& ui, float time, const std::string& topScore) {
     ui.shadowedText("ESC TO QUIT", cx, s.y * 0.17f, 2.5f * k, kSoft, Align::Centre);
 
     ui.text("COMP3016  -  C++ / OPENGL 4.5", 16.0f * k, 16.0f * k, 2.0f * k, glm::vec4(1.0f, 1.0f, 1.0f, 0.6f));
+}
+
+void drawStory(UiRenderer& ui, float time) {
+    // The intro card (Lightkeeper update): the story in a few lines, over the night sky.
+    const glm::vec2 s = ui.screenSize();
+    const float k = std::min(s.y / 720.0f, s.x / 1100.0f);
+    const float cx = s.x * 0.5f;
+    ui.rect(0.0f, 0.0f, s.x, s.y, glm::vec4(0.0f, 0.0f, 0.02f, 0.55f));
+    const glm::vec4 warm(1.0f, 0.82f, 0.45f, 1.0f);
+    const auto& lines = story::intro();
+    const float line = 34.0f * k;
+    float y = s.y * 0.5f + line * static_cast<float>(lines.size()) * 0.5f;
+    for (size_t i = 0; i < lines.size(); ++i) {
+        // The lines fade in one after another.
+        const float a = std::clamp(time * 1.5f - static_cast<float>(i) * 0.35f, 0.0f, 1.0f);
+        const bool last = i + 3 >= lines.size();
+        ui.shadowedText(lines[i], cx, y, 3.0f * k, withAlpha(last ? warm : kSoft, a), Align::Centre);
+        y -= line;
+    }
+    ui.shadowedText("PRESS ENTER", cx, s.y * 0.08f, 3.0f * k, blink(kGold, time), Align::Centre);
 }
 
 void drawInstructions(UiRenderer& ui, float time) {
@@ -68,11 +93,11 @@ void drawInstructions(UiRenderer& ui, float time) {
     y -= 56.0f * k;
     ui.text("GOAL", x, y, px, kGold);
     y -= line;
-    ui.text("COLLECT EVERY CRYSTAL TO OPEN THE EXIT PORTAL,", x, y, px, kSoft);
+    ui.text("GATHER EVERY PARTICLE OF LIGHT, THEN CARRY IT TO THE", x, y, px, kSoft);
     y -= line;
-    ui.text("THEN JUMP INTO THE PORTAL ON THE PURPLE PLATFORM.", x, y, px, kSoft);
+    ui.text("LIGHTHOUSE. IF THE LIGHTHOUSE BURNS OUT FIRST, YOU LOSE A LIFE.", x, y, px, kSoft);
     y -= line;
-    ui.text("YOU HAVE 3 LIVES. A FALL COSTS ONE. SCORE = LEVELS CLEARED.", x, y, px, kSoft);
+    ui.text("3 LIVES. A FALL COSTS ONE. SCORE = LIGHTHOUSES RELIT.", x, y, px, kSoft);
     y -= line;
     ui.text("NEW PLATFORMS APPEAR AS YOU GO. SIDE PATHS MAY HIDE A LIFE.", x, y, px, kSoft);
 
@@ -102,7 +127,7 @@ void drawInstructions(UiRenderer& ui, float time) {
         {"PLATFORM", {0.80f, 0.72f, 0.58f, 1.0f}},
         {"MOVING", {0.35f, 0.55f, 0.95f, 1.0f}},
         {"BOUNCE PAD", {0.98f, 0.55f, 0.15f, 1.0f}},
-        {"GOAL", {0.65f, 0.45f, 0.95f, 1.0f}},
+        {"LIGHTHOUSE", {0.65f, 0.45f, 0.95f, 1.0f}},
         {"CRUMBLING  L2", {0.80f, 0.45f, 0.32f, 1.0f}},
         {"LIFT       L3", {0.20f, 0.78f, 0.68f, 1.0f}},
         {"CLOUD      L4", {0.74f, 0.64f, 1.00f, 1.0f}},
@@ -119,8 +144,8 @@ void drawInstructions(UiRenderer& ui, float time) {
         ui.text(key.label, keyX + 34.0f * k, keyY, px, kSoft);
         keyY -= keyLine;
     }
-    ui.text("*", keyX + 2.0f * k, keyY - 2.0f * k, 3.0f * k, kAccent);
-    ui.text("CRYSTAL", keyX + 34.0f * k, keyY, px, kSoft);
+    ui.text("*", keyX + 2.0f * k, keyY - 2.0f * k, 3.0f * k, glm::vec4(1.0f, 0.82f, 0.45f, 1.0f)); // light: warm gold
+    ui.text("LIGHT", keyX + 34.0f * k, keyY, px, kSoft);
     keyY -= keyLine;
     ui.text("&", keyX + 2.0f * k, keyY - 2.0f * k, 3.0f * k, glm::vec4(1.0f, 0.32f, 0.40f, 1.0f));
     ui.text("EXTRA LIFE", keyX + 34.0f * k, keyY, px, kSoft);

@@ -7,6 +7,7 @@
 #include "game/OrbitCamera.h"
 #include "game/Player.h"
 #include "game/HighScores.h"
+#include "game/Lighthouse.h"
 #include "game/RunState.h"
 #include "gfx/Renderer.h"
 #include "gfx/UiRenderer.h"
@@ -65,7 +66,9 @@ private:
     PlayerInput gatherPlayerInput();
     void fixedUpdate(float dt);
     RenderScene buildScene(float time, float alpha) const;
-    void addCrystalsAndPortal(RenderScene& scene) const;
+    void addPickupsAndLighthouse(RenderScene& scene) const;
+    void loseLife(const std::string& reason); // a fall, or the lighthouse going out
+    float worldLight() const;                 // 0 = night .. 1 = relit, for the renderer
     void updateTitle(float frameDt);
     void saveScreenshot(const std::string& path) const;
 
@@ -76,14 +79,19 @@ private:
     std::unique_ptr<Renderer> m_renderer;
     std::unique_ptr<UiRenderer> m_ui;       // 2D text and panels for the menu screens
     std::unique_ptr<Model> m_robotModel;    // loaded with Assimp from assets/models
-    std::unique_ptr<Model> m_crystalModel;
-    std::unique_ptr<Model> m_portalModel;
+    // Lightkeeper update: light particles (orb, also used for glow halos), the lighthouse,
+    // its lamp and its beam. (The crystal and portal models are no longer used.)
+    std::unique_ptr<Model> m_orbModel;
+    std::unique_ptr<Model> m_lighthouseModel;
+    std::unique_ptr<Model> m_lampModel;
+    std::unique_ptr<Model> m_beamModel;
     std::unique_ptr<Model> m_heartModel;    // extra-life pick-up
     std::unique_ptr<IAudio> m_audio;        // irrKlang, or silent if built without it
 
     // Screens: title -> instructions -> game. Esc goes back one step.
-    enum Screen { TitleScreen = 0, InstructionsScreen = 1, GameScreen = 2 };
+    enum Screen { TitleScreen = 0, InstructionsScreen = 1, GameScreen = 2, StoryScreen = 3 };
     int m_screen = TitleScreen;
+    double m_screenStart = 0.0; // when the current screen was entered (the story fades in)
 
     JumpPhysics m_physics;
     LevelGenerator m_generator;
@@ -108,9 +116,12 @@ private:
     int m_falls = 0;
 
     // Level progress
-    enum class State { Playing, Won, GameOver };
+    // Igniting: the light has been delivered and the lighthouse is coming to life (a few
+    // seconds), before the level-complete screen.
+    enum class State { Playing, Igniting, Won, GameOver };
     State m_state = State::Playing;
     RunState m_run;           // lives, score (levels cleared) and best score
+    Lighthouse m_lighthouse;  // this level's lighthouse: fuel and ignition
     HighScoreTable m_highScores;
     std::string m_highScoreFile;
     bool m_enteringName = false; // typing initials on the game-over screen

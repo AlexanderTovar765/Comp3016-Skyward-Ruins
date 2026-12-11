@@ -91,6 +91,8 @@ add_library(sr_core STATIC
     src/game/Player.cpp
     src/game/RunState.cpp
     src/game/HighScores.cpp
+    src/game/Lighthouse.cpp
+    src/game/Story.cpp
     src/game/Primitives.cpp
     src/util/PixelFont.cpp
     src/util/Noise.cpp

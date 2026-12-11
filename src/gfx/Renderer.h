@@ -57,6 +57,18 @@ struct RenderStats {
 
 // This part of the code is for the description of one frame. The app fills it in; the renderer only draws it
 // and knows nothing about game rules.
+// Something drawn as pure added light, with additive blending and no depth writes
+// (Lightkeeper update): soft halos around light particles, the lamp and the player's
+// carried light, and the lighthouse beams. Only the model's shape is used.
+struct GlowInstance {
+    const Model* model = nullptr;
+    glm::mat4 transform{1.0f};
+    glm::vec3 color{1.0f};   // the light added; brightest where the surface faces the camera
+    bool beam = false;       // a beam also fades out along its length...
+    glm::vec3 origin{0.0f};  // ...starting from here
+    float length = 1.0f;     // ...reaching zero at this distance
+};
+
 struct RenderScene {
     glm::mat4 view{1.0f};
     glm::mat4 projection{1.0f};
@@ -67,6 +79,10 @@ struct RenderScene {
     glm::vec3 shadowFocus{0.0f};     // centre of the shadowed area (the player)
     glm::vec3 playerFeet{0.0f};      // for the landing marker
     float time = 0.0f;
+    std::vector<GlowInstance> glows; // drawn last, added on top
+    // Lightkeeper update: 0 = the dark night above the clouds, 1 = relit (warm, golden sky).
+    // Sun/moon, ambient light, fog and sky colours are all blended between the two.
+    float worldLight = 0.0f;
 };
 
 class Renderer {
@@ -94,6 +110,7 @@ private:
     void shadowPass(const RenderScene& scene);
     void setFrameUniforms(const RenderScene& scene, const glm::mat4& viewProj, const RenderSettings& settings);
     void cloudSeaPass();
+    void glowPass(const RenderScene& scene);
     void drawModels(const Shader& shader, const RenderScene& scene, bool depthOnly, bool cull);
 
     Shader m_lit;

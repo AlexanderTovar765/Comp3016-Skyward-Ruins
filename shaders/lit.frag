@@ -20,6 +20,7 @@ out vec4 FragColor;
 const int MAT_FLAT      = 0; // plain colour (models)
 const int MAT_STONE     = 1; // platforms: triplanar stone + moss, or cloud, or ice (fs.surface)
 const int MAT_CLOUD_SEA = 2; // the sea of clouds far below
+const int MAT_GLOW      = 3; // pure added light: halos and lighthouse beams (additive blending)
 
 // Platform surfaces (per instance)
 const float SURFACE_CLOUD = 1.0;
@@ -40,6 +41,10 @@ uniform float uFogDensity;
 uniform float uTime;
 uniform float uCloudSeaHeight; // base height of the cloud sea
 uniform float uCloudSeaRelief; // how tall its billows are
+uniform float uWorldLight;     // 0 = night, 1 = relit (Lightkeeper update)
+uniform bool  uGlowBeam;       // MAT_GLOW: a beam also fades along its length...
+uniform vec3  uGlowOrigin;     // ...from here
+uniform float uGlowLength;     // ...to nothing at this distance
 
 // Shadows
 uniform sampler2DShadow uShadowMap;
@@ -99,8 +104,31 @@ vec3 cloudSeaAlbedo(vec3 pos) {
     return mix(trough, crest, smoothstep(0.15, 0.85, h)) * (0.85 + 0.3 * wisps);
 }
 
+// Exposure, ACES filmic tone map and gamma (lighting is done in linear space).
+// Night scenes get a little more exposure, the way eyes adjust to the dark.
+vec3 toScreen(vec3 color) {
+    color *= mix(1.0, 0.8, uWorldLight);
+    color = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
+    return pow(color, vec3(1.0 / 2.2));
+}
+
 void main() {
     vec3 n = normalize(fs.normal);
+    if (uMaterial == MAT_GLOW) {
+        // A soft glow: strongest where the surface faces the camera (the middle of a halo
+        // or beam), fading to nothing at its edges, so the shape itself is never visible.
+        vec3 V = normalize(uCameraPos - fs.worldPos);
+        float facing = abs(dot(n, V));
+        float glow = pow(facing, 3.0);
+        if (uGlowBeam) {
+            float along = clamp(1.0 - length(fs.worldPos - uGlowOrigin) / uGlowLength, 0.0, 1.0);
+            glow = pow(facing, 1.5) * along * along;
+        }
+        float dist = length(uCameraPos - fs.worldPos);
+        float fog = clamp(1.0 - exp(-pow(dist * uFogDensity, 2.0)), 0.0, 1.0);
+        FragColor = vec4(toScreen(uEmissive * glow * (1.0 - fog)), 1.0);
+        return;
+    }
     vec3 albedo = fs.color.rgb;
     albedo = mix(vec3(dot(albedo, vec3(0.299, 0.587, 0.114))), albedo, uSaturation); // desaturate towards grey
 
@@ -180,7 +208,7 @@ void main() {
         color = mix(color, uFogColor * 1.1, 0.15 + 0.5 * fresnel);
     }
     if (uMaterial == MAT_CLOUD_SEA) {
-        color += vec3(0.05, 0.06, 0.08); // clouds glow faintly with scattered light
+        color += vec3(0.05, 0.06, 0.08) * mix(0.35, 1.0, uWorldLight); // clouds glow faintly with scattered light
     }
 
     // Exponential-squared fog towards the horizon colour.
@@ -188,8 +216,5 @@ void main() {
     float fog = 1.0 - exp(-pow(dist * uFogDensity, 2.0));
     color = mix(color, uFogColor, clamp(fog, 0.0, 1.0));
 
-    // Exposure, ACES filmic tone map and gamma (lighting is done in linear space).
-    color *= 0.8;
-    color = clamp((color * (2.51 * color + 0.03)) / (color * (2.43 * color + 0.59) + 0.14), 0.0, 1.0);
-    FragColor = vec4(pow(color, vec3(1.0 / 2.2)), 1.0);
+    FragColor = vec4(toScreen(color), 1.0);
 }

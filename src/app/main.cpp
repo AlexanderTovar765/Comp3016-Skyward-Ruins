@@ -3,6 +3,8 @@
 // Milestone 2: player controller, collision, fixed-timestep physics, third-person camera.
 // Milestone 2.5: moving platforms and bounce pads.
 // Milestone 3: crystals, exit portal and winning a level.
+// Lightkeeper update: the story (light particles, a lighthouse that burns down and is
+// ignited, night and a relit golden sky, an intro card).
 // Playtest round 1 fixes: lives and score, new platform types by level, bonus paths
 // with extra lives, a sea of clouds below, and the camera facing forward after a restart.
 //
@@ -14,7 +16,7 @@
 //   --screenshot FILE   with --smoke-test: save the final frame as a .bmp
 //   --level N           start the run on level N (to try the later platform types)
 //   --highscores FILE   where to save the high-score table (default: highscores.txt next to the shaders)
-//   --screen NAME       start on "title" (default), "instructions", "game" or "gameover"
+//   --screen NAME       start on "title" (default), "story", "instructions", "game" or "gameover"
 
 #include "app/App.h"
 #include "util/Paths.h"

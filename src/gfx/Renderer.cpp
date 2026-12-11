@@ -15,13 +15,39 @@ namespace sr {
 namespace {
 
 // This part of the code is for the lighting setup (linear colour space)
+// Lightkeeper update: two moods, blended by RenderScene::worldLight. At night the "sun"
+// is a cold moon and the world is lit mostly by point lights (the light particles, the
+// player's carried light, the lighthouse). Once a lighthouse is relit, everything warms
+// to a golden glow. The light keeps the same direction, so the shadows don't jump.
+struct Palette {
+    glm::vec3 sun, skyAmbient, groundAmbient, horizon, zenith, below, clouds, fog;
+};
+const Palette kNight{
+    {0.09f, 0.11f, 0.20f},    // moonlight
+    {0.012f, 0.016f, 0.035f}, {0.005f, 0.005f, 0.01f},
+    {0.05f, 0.07f, 0.16f},    // horizon
+    {0.004f, 0.007f, 0.03f},  // zenith
+    {0.05f, 0.06f, 0.11f},    // below the horizon
+    {0.09f, 0.11f, 0.20f},    // sky clouds
+    {0.04f, 0.055f, 0.12f},   // fog
+};
+const Palette kRelit{
+    {0.95f, 0.66f, 0.40f},    // warm golden light
+    {0.10f, 0.08f, 0.12f}, {0.07f, 0.04f, 0.03f},
+    {0.80f, 0.42f, 0.24f},    // a glowing amber horizon
+    {0.05f, 0.07f, 0.20f},    // still night overhead
+    {0.36f, 0.22f, 0.18f},
+    {0.55f, 0.36f, 0.30f},
+    {0.42f, 0.25f, 0.18f},
+};
+Palette blend(float t) {
+    const auto m = [t](const glm::vec3& a, const glm::vec3& b) { return glm::mix(a, b, t); };
+    return {m(kNight.sun, kRelit.sun), m(kNight.skyAmbient, kRelit.skyAmbient),
+            m(kNight.groundAmbient, kRelit.groundAmbient), m(kNight.horizon, kRelit.horizon),
+            m(kNight.zenith, kRelit.zenith), m(kNight.below, kRelit.below),
+            m(kNight.clouds, kRelit.clouds), m(kNight.fog, kRelit.fog)};
+}
 const glm::vec3 kSunDir = glm::normalize(glm::vec3(0.45f, 0.80f, 0.30f));
-const glm::vec3 kSunColor(1.55f, 1.42f, 1.25f);
-const glm::vec3 kSkyAmbient(0.17f, 0.22f, 0.33f);
-const glm::vec3 kGroundAmbient(0.10f, 0.08f, 0.06f);
-const glm::vec3 kHorizon(0.80f, 0.90f, 1.05f);
-const glm::vec3 kZenith(0.18f, 0.40f, 0.95f);
-const glm::vec3 kFogColor(0.70f, 0.80f, 0.95f);
 constexpr float kFogDensity = 0.0026f;
 
 // Shadows: a 2048x2048 depth map covering a 64x64 area around the player.
@@ -35,7 +61,7 @@ constexpr GLuint kStoneUnit = 1;
 constexpr GLuint kDetailUnit = 2;
 
 // Must match the MAT_ constants in lit.frag
-enum Material { MatFlat = 0, MatStone = 1, MatCloudSea = 2 };
+enum Material { MatFlat = 0, MatStone = 1, MatCloudSea = 2, MatGlow = 3 };
 
 // How tall the billows of the cloud sea are, and how much the noise is squeezed sideways:
 // the terrain noise makes hills ~100 units across; squeezed by 0.3 they become cloud-sized billows.
@@ -63,10 +89,6 @@ Renderer::Renderer(const std::string& shaderDir)
     // This part of the code is for the constant uniforms are set once here, not every frame.
     m_lit.use();
     m_lit.set("uSunDir", kSunDir);
-    m_lit.set("uSunColor", kSunColor);
-    m_lit.set("uSkyAmbient", kSkyAmbient);
-    m_lit.set("uGroundAmbient", kGroundAmbient);
-    m_lit.set("uFogColor", kFogColor);
     m_lit.set("uFogDensity", kFogDensity);
     m_lit.set("uShadowMap", static_cast<int>(kShadowUnit));
     m_lit.set("uStoneTex", static_cast<int>(kStoneUnit));
@@ -74,8 +96,6 @@ Renderer::Renderer(const std::string& shaderDir)
     m_lit.set("uShadowTexel", 1.0f / kShadowMapSize);
     m_sky.use();
     m_sky.set("uSunDir", kSunDir);
-    m_sky.set("uHorizonColor", kHorizon);
-    m_sky.set("uZenithColor", kZenith);
 
     glEnable(GL_DEPTH_TEST);
     glEnable(GL_CULL_FACE);
@@ -117,6 +137,7 @@ void Renderer::render(const RenderScene& scene, glm::ivec2 framebufferSize, cons
     setFrameUniforms(scene, viewProj, settings);
     cloudSeaPass();
     platformPass(scene, viewProj, settings.wireframe);
+    glowPass(scene);
     m_stats.drawCalls = m_drawCalls;
 }
 
@@ -216,6 +237,12 @@ void Renderer::setFrameUniforms(const RenderScene& scene, const glm::mat4& viewP
     m_lit.set("uLandingMarker", settings.landingMarker);
     m_lit.set("uPlayerFeet", scene.playerFeet);
     m_lit.set("uSaturation", 1.0f); // full colour unless a model asks for less
+    const Palette pal = blend(scene.worldLight);
+    m_lit.set("uSunColor", pal.sun);
+    m_lit.set("uSkyAmbient", pal.skyAmbient);
+    m_lit.set("uGroundAmbient", pal.groundAmbient);
+    m_lit.set("uFogColor", pal.fog);
+    m_lit.set("uWorldLight", scene.worldLight);
 
     const int lightCount = static_cast<int>(std::min<size_t>(scene.lights.size(), 8));
     m_lit.set("uPointLightCount", lightCount);
@@ -229,6 +256,42 @@ void Renderer::setFrameUniforms(const RenderScene& scene, const glm::mat4& viewP
     m_shadowMap->bindTexture(kShadowUnit);
     m_stoneTex->bind(kStoneUnit);
     m_detailTex->bind(kDetailUnit);
+}
+
+void Renderer::glowPass(const RenderScene& scene) {
+    if (scene.glows.empty()) {
+        return;
+    }
+    // Additive blending: each glow adds light on top of what's there, so overlapping
+    // glows get brighter and the order doesn't matter. The depth test still hides glows
+    // behind solid things, but glows don't write depth, so they never hide each other.
+    // Halos draw only their front faces (drawing both would double their light); beams
+    // draw both sides, so a beam is still visible from inside it.
+    glEnable(GL_BLEND);
+    glBlendFunc(GL_ONE, GL_ONE);
+    glDepthMask(GL_FALSE);
+    m_lit.use();
+    m_lit.set("uInstanced", false);
+    m_lit.set("uMaterial", static_cast<int>(MatGlow));
+    for (const GlowInstance& g : scene.glows) {
+        m_lit.set("uModel", g.transform);
+        m_lit.set("uEmissive", g.color);
+        m_lit.set("uGlowBeam", g.beam);
+        m_lit.set("uGlowOrigin", g.origin);
+        m_lit.set("uGlowLength", g.length);
+        if (g.beam) {
+            glDisable(GL_CULL_FACE);
+        } else {
+            glEnable(GL_CULL_FACE);
+        }
+        for (const Model::Part& part : g.model->parts()) {
+            part.mesh.draw();
+            ++m_drawCalls;
+        }
+    }
+    glEnable(GL_CULL_FACE);
+    glDepthMask(GL_TRUE);
+    glDisable(GL_BLEND);
 }
 
 void Renderer::cloudSeaPass() {
@@ -285,6 +348,12 @@ void Renderer::skyPass(const RenderScene& scene, const glm::mat4& viewProj) {
     m_sky.set("uInvViewProj", glm::inverse(viewProj));
     m_sky.set("uCameraPos", scene.cameraPos);
     m_sky.set("uTime", scene.time);
+    const Palette pal = blend(scene.worldLight);
+    m_sky.set("uHorizonColor", pal.horizon);
+    m_sky.set("uZenithColor", pal.zenith);
+    m_sky.set("uBelowColor", pal.below);
+    m_sky.set("uCloudColor", pal.clouds);
+    m_sky.set("uWorldLight", scene.worldLight);
     glBindVertexArray(m_emptyVao);
     glDrawArrays(GL_TRIANGLES, 0, 3);
     ++m_drawCalls;

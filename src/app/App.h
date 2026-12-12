@@ -8,6 +8,7 @@
 #include "game/Player.h"
 #include "game/HighScores.h"
 #include "game/Lighthouse.h"
+#include "game/Pendulum.h"
 #include "game/RunState.h"
 #include "gfx/Renderer.h"
 #include "gfx/UiRenderer.h"
@@ -66,7 +67,8 @@ private:
     PlayerInput gatherPlayerInput();
     void fixedUpdate(float dt);
     RenderScene buildScene(float time, float alpha) const;
-    void addPickupsAndLighthouse(RenderScene& scene) const;
+    // `lanternModel` is the lantern's transform this frame, so the carried light can sit inside it.
+    void addPickupsAndLighthouse(RenderScene& scene, const glm::mat4& lanternModel) const;
     void loseLife(const std::string& reason); // a fall, or the lighthouse going out
     float worldLight() const;                 // 0 = night .. 1 = relit, for the renderer
     void updateTitle(float frameDt);
@@ -78,7 +80,12 @@ private:
     Window m_window;
     std::unique_ptr<Renderer> m_renderer;
     std::unique_ptr<UiRenderer> m_ui;       // 2D text and panels for the menu screens
-    std::unique_ptr<Model> m_robotModel;    // loaded with Assimp from assets/models
+    std::unique_ptr<Model> m_playerModel;   // the scavenger, loaded with Assimp from assets/models
+    std::unique_ptr<Model> m_scarfModel;    // one tail of its scarf (drawn twice, swinging)
+    std::unique_ptr<Model> m_lanternModel;  // its lantern, which swings from the staff
+    std::unique_ptr<Model> m_eyesModel;     // its eyes (separate so they can blink)
+    Pendulum m_lantern;                     // how the lantern is swinging
+    glm::vec3 m_prevVelocity{0.0f};         // to work out the player's acceleration
     // Lightkeeper update: light particles (orb, also used for glow halos), the lighthouse,
     // its lamp and its beam. (The crystal and portal models are no longer used.)
     std::unique_ptr<Model> m_orbModel;

@@ -8,7 +8,7 @@ A procedurally generated 3D platformer in C++17 and **OpenGL 4.5 (core profile)*
 
 > *The world below the clouds is a wasteland. What is left of civilisation lives above them, in the sky. But above the clouds it is always dark, and only the lighthouses hold the dark back. One by one, they are going out. You are the last scavenger: gather the light, carry it to the lighthouse, keep them burning.*
 
-Each level is a winding path of floating ruins, generated from a seed, high above a moonlit sea of clouds. You play the scavenger, a small robot, running and jumping along the path to gather every **particle of light**. The light you carry glows brighter, and lights more of the dark around you, with each one. At the end of the path stands a **lighthouse**, its fire slowly dying: a meter at the top of the screen shows how long it has left, and each particle you collect feeds it a little. Bring it all the light and it **ignites**: two beams sweep out across the sky and the night turns to a warm, golden glow. If the fire goes out before you get there, the dark takes a life.
+Each level is a winding path of floating ruins, generated from a seed, high above a moonlit sea of clouds. You play the scavenger, a small hooded wanderer with a lantern on a staff, running and jumping along the path to gather every **particle of light**. The light you gather burns inside the lantern: it glows brighter, and lights more of the dark around you, with each one. At the end of the path stands a **lighthouse**, its fire slowly dying: a meter at the top of the screen shows how long it has left, and each particle you collect feeds it a little. Bring it all the light and it **ignites**: two beams sweep out across the sky and the night turns to a warm, golden glow. If the fire goes out before you get there, the dark takes a life.
 
 Blue platforms swing from side to side and carry you with them; orange bounce pads launch you up to higher platforms. You have **3 lives**: each fall costs one and sends you back to the last platform you stood on, and losing the last one is game over. Your **score is the number of lighthouses you relight**. Each level is a little longer than the last, and every level from 2 to 5 brings in a **new kind of platform**: crumbling platforms, lifts, cloud platforms that vanish for a moment, and slippery ice. Now and then a **side path** branches off to an **extra life**. If your score makes the **high-score table**, you type three initials at game over and your score is saved for next time. The HUD shows the light you've gathered, the lighthouse's fuel, your lives, time, level and score. The platforms cast real-time shadows, and sound effects and wind ambience play through irrKlang.
 
@@ -88,7 +88,7 @@ The game opens on a **title screen**, then an **instructions screen** (goal, con
 | **Frustum culling** *(milestone 5)* | `game/Frustum.h`, `Renderer::cullAndUpload` | The six view planes are taken from the view-projection matrix (Gribb–Hartmann), and each platform's and model's bounding box is tested against them (model boxes are transformed with Arvo's method). The window title shows platforms and models drawn out of the total; F5 turns culling off to compare |
 | **HUD** *(milestone 5)* | `app/Hud`, `gfx/UiRenderer` | Crystal counter (a diamond per crystal), timer, falls, "portal open" banner, a warning when you reach the portal too early, and a level-complete screen with your time. All drawn with the pixel font in one draw call |
 | **Sound (irrKlang)** *(milestone 5)* | `audio/Audio` | Jump, land, bounce, collect, portal-open, fall and win effects, plus looping wind. Behind an `IAudio` interface: without the irrKlang SDK the game builds with a silent version, so it always runs. The sounds are synthesised by `tools/gen_assets.py` |
-| **Squash & stretch** *(milestone 5)* | `app/App` | The robot stretches on take-off and squashes on landing (more for harder landings), then springs back |
+| **Squash & stretch** *(milestone 5)* | `app/App` | The player stretches on take-off and squashes on landing (more for harder landings), then springs back |
 | **Locked / open portal** *(milestone 5)* | `shaders/lit.frag` | A locked portal is drawn nearly grey (`uSaturation`) with its glow off, so its state reads at a glance |
 
 ### Lightkeeper update (identity and narrative)
@@ -104,6 +104,22 @@ The game felt more like a tech demo than a game with its own identity. This upda
 | — | **The light you carry**: an orb above the scavenger that grows, and lights a wider circle, with each particle | `App::addPickupsAndLighthouse` |
 | — | **Additive glow pass**: soft halos and the two sweeping **lighthouse beams**, drawn with additive blending after everything else (no depth writes, so glows never hide each other) | `Renderer::glowPass`, `MAT_GLOW` in `lit.frag` |
 | — | **Story**: an intro card between the title and the instructions, a line of story each time a lighthouse is relit, and "lighthouses relit" as the score. The title now reads *The Last Lightkeeper* | `game/Story`, `menus::drawStory`, `app/Hud` |
+
+**Milestone 1.5: the scavenger.** The robot didn't fit a lone figure carrying light through the dark, so the player is now a small, friendly **hooded wanderer**:
+- a long teal cloak with **cloth folds** and a worn gold hem, a cream shoulder cape over it, and a belt with a buckle
+- a big round hood with a cream rim and a drooping point with a pom-pom
+- a round face with big shiny eyes that **blink** every few seconds, rosy cheeks and a small smile (a first version had a face lost in shadow with glowing eyes, but it looked like a villain, so it was redesigned to feel light-hearted)
+- a red scarf with a knot, and two tapered tails with a gold stripe and a fringe
+- a wooden staff with a hook, from which hangs a **lantern** (roof, handle, six-post frame)
+
+The light you gather burns inside the lantern, flickering like a flame. Movement brings it to life:
+- **The lantern swings** on its hook like a pendulum when you start, stop and turn (`game/Pendulum`, a damped spring driven by the player's acceleration in its own frame).
+- **The scarf tails** stream back as you run and lift as you fall.
+- **The body** leans into a run and bobs slightly with each stride, on top of the squash and stretch.
+
+Everything is built from smooth surfaces with per-vertex normals: surfaces of revolution for the cloak, cape and lantern, plus tubes, ellipsoids and rings (`surface`, `lathe`, `tube`, `ellipsoid` and `torus` in `tools/gen_assets.py`). The lantern, eyes and scarf tails are separate models so they can move: each is drawn with its own matrix, built on top of the body's.
+
+![the scavenger](docs/scavenger.png)
 
 The 8 point lights are now chosen by importance (the player's light, the lighthouse, hearts, then the nearest particles), because in the dark every light matters.
 
@@ -143,7 +159,7 @@ Options: `--seed N`, `--width W --height H`, `--no-vsync`, `--screen title|instr
 
 ## Testing
 
-`sr_tests` (run with `ctest --output-on-failure`) has 48 tests and about 28,900 checks. They cover:
+`sr_tests` (run with `ctest --output-on-failure`) has 49 tests and about 28,900 checks. They cover:
 - AABB maths, the jump-reach formula, generator determinism, **every jump in 500 seeds being reachable**, no overlapping platforms, level structure, cube winding, the fly camera
 - *(milestone 2)* landing exactly on a platform, walls stopping movement, push-out from overlaps, the player settling on the ground, **jump height matching the formula**, short hops when jump is released early, coyote time, riding a moving platform, and the orbit camera's limits
 - *(milestone 2.5)* moving-platform movement matching the reported deltas, static platforms never moving, **the player staying on a generated moving platform for 5 seconds**, and a bounce reaching the predicted height
@@ -151,6 +167,7 @@ Options: `--seed N`, `--width W --height H`, `--no-vsync`, `--screen title|instr
 - *(milestone 4)* noise being deterministic, within −1..1 and smooth; terrain mesh size and unit-length normals; the water plane facing up; textures tiling seamlessly; the stone texture's block pattern
 - *(milestone 5)* frustum culling keeping boxes in view, culling boxes behind, beside and beyond the camera, and keeping boxes that only partly reach into view; the crystal icon glyph
 - *(playtest round 1)* the camera facing along the path; lives, score and game over; **new platform types appearing only from their level, and always on it**; longer levels; **side-path jumps reachable both ways** with the heart at the end; crumbling platforms falling and returning; **clouds only vanishing after flickering, and never solid while invisible**; lifts counting as reachable at their best height; ice making the player slide; **the high-score table staying in order, capped at 10, ignoring scores of 0, and surviving a save and load** (including a damaged file). The reachability, overlap and crystal tests now run over levels 1–6
+- *(milestone 1.5)* the lantern's pendulum hanging still at rest, swinging back when speeding up forwards (and holding the expected angle), overshooting and then settling within 2 seconds, swinging the other way when moving sideways, and never passing its limit
 - *(Lightkeeper update)* **the lighthouse burning down, going out exactly once and being rekindled**, never holding more than full fuel, longer levels getting more fuel; **an ignited lighthouse never going out or burning fuel**, and being fully lit after the ignition time; **every character in the story text existing in the pixel font**, and the relit lines repeating after the last one
 The game logic (`sr_core`) contains no OpenGL, which is why it can be tested without a window.
 
@@ -222,7 +239,7 @@ src/
   gfx/    Shader, Mesh, Model (Assimp), Texture, ShadowMap, Renderer, UiRenderer
   audio/  IAudio + irrKlang and silent versions
   game/   (no OpenGL) LevelGenerator (platform types by level, side paths), Level (moving, crumbling and cloud platforms,
-          crystals, hearts, portal), RunState (lives and score), HighScores (top 10, saved to a file), Lighthouse (fuel and ignition),
+          crystals, hearts, portal), RunState (lives and score), HighScores (top 10, saved to a file), Lighthouse (fuel and ignition), Pendulum (the lantern's swing),
           Story (all the story text), Physics (JumpPhysics + collision), Frustum, Player,
           OrbitCamera, FlyCamera, Primitives, AABB
   util/   Resource path lookup, PixelFont, Perlin noise, procedural textures
@@ -455,7 +472,7 @@ This is my first OpenGL project, and most of these limitations come from learnin
 
 ## Assets and credits
 
-All models and sounds are original, generated by `tools/gen_assets.py` (run `python tools/gen_assets.py`). Since the Lightkeeper update the game uses the robot, heart, lighthouse, lighthouse lamp, light orb and beam models; the crystal and portal models are still generated but no longer used. Textures are generated in code at start-up, and the font is hand-drawn in `util/PixelFont.cpp`. No third-party art or audio is used.
+All models and sounds are original, generated by `tools/gen_assets.py` (run `python tools/gen_assets.py`). Since the Lightkeeper update the game uses the scavenger (with its lantern and scarf tails), heart, lighthouse, lighthouse lamp, light orb and beam models; the crystal and portal models are still generated but no longer used. Textures are generated in code at start-up, and the font is hand-drawn in `util/PixelFont.cpp`. No third-party art or audio is used.
 
 ## AI use
 

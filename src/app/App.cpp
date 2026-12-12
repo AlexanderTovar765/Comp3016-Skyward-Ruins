@@ -80,7 +80,10 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
       m_camera({0.0f, 9.0f, 16.0f}, 0.0f, -0.4f),
       m_player(m_physics) {
     m_renderer = std::make_unique<Renderer>(resourceRoot + "shaders/");
-    m_robotModel = std::make_unique<Model>(resourceRoot + "assets/models/player.obj");
+    m_playerModel = std::make_unique<Model>(resourceRoot + "assets/models/player.obj");
+    m_scarfModel = std::make_unique<Model>(resourceRoot + "assets/models/scarf_tail.obj");
+    m_lanternModel = std::make_unique<Model>(resourceRoot + "assets/models/lantern.obj");
+    m_eyesModel = std::make_unique<Model>(resourceRoot + "assets/models/eyes.obj");
     m_orbModel = std::make_unique<Model>(resourceRoot + "assets/models/orb.obj");
     m_lighthouseModel = std::make_unique<Model>(resourceRoot + "assets/models/lighthouse.obj");
     m_lampModel = std::make_unique<Model>(resourceRoot + "assets/models/lighthouse_lamp.obj");
@@ -209,6 +212,8 @@ void App::startRun(uint32_t seed) {
 
 void App::respawn() {
     m_player.reset(m_checkpoint);
+    m_lantern.reset();
+    m_prevVelocity = glm::vec3(0.0f);
     m_prevPlayerCentre = m_player.centre();
     faceForward();
 }
@@ -466,6 +471,17 @@ void App::fixedUpdate(float dt) {
     }
     const PlayerEvents events = m_player.update(dt, input, m_world->colliders(), m_world->colliderDeltas());
 
+    // The lantern swings from the player's acceleration, measured in the player's own
+    // frame (forwards = the way it's facing).
+    {
+        const glm::vec3 accel = (m_player.velocity() - m_prevVelocity) / dt;
+        m_prevVelocity = m_player.velocity();
+        const float yaw = m_player.facingYaw();
+        const glm::vec3 forward(std::sin(yaw), 0.0f, std::cos(yaw));
+        const glm::vec3 right(std::cos(yaw), 0.0f, -std::sin(yaw));
+        m_lantern.update(dt, glm::vec2(glm::dot(accel, right), glm::dot(accel, forward)));
+    }
+
     // Crumbling platforms start to give way once stood on.
     if (m_player.isGrounded() && m_world->standOn(m_player.groundIndex())) {
         m_audio->play(Sound::Crumble);
@@ -577,24 +593,59 @@ RenderScene App::buildScene(float time, float alpha) const {
         s.platforms.push_back(d);
     }
 
-    // Player: the robot model, turned to face where it's going. Its position is blended
+    // Player: the scavenger, turned to face where it's going. Its position is blended
     // between the last two physics steps so movement looks smooth at any frame rate.
     const glm::vec3 centre = glm::mix(m_prevPlayerCentre, m_player.centre(), alpha);
     const glm::vec3 feet = centre - glm::vec3(0.0f, m_player.halfExtents().y, 0.0f); // the model's origin is at its feet
-    glm::mat4 robot = glm::translate(glm::mat4(1.0f), feet);
-    robot = glm::rotate(robot, m_player.facingYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
+    const glm::vec3 v = m_player.velocity();
+    const float run = std::min(glm::length(glm::vec2(v.x, v.z)) / m_physics.runSpeed, 1.0f);
+    const float fall = std::clamp(-v.y / m_physics.maxFallSpeed, 0.0f, 1.0f);
+    const float t = static_cast<float>(glfwGetTime());
+    // A small bob with each stride while running on the ground.
+    const float bob = m_player.isGrounded() ? 0.035f * std::abs(std::sin(t * 13.0f)) * run : 0.0f;
+    glm::mat4 body = glm::translate(glm::mat4(1.0f), feet + glm::vec3(0.0f, bob, 0.0f));
+    body = glm::rotate(body, m_player.facingYaw(), glm::vec3(0.0f, 1.0f, 0.0f));
+    body = glm::rotate(body, 0.14f * run, glm::vec3(1.0f, 0.0f, 0.0f)); // leans into a run
     // Squash & stretch: shorter and wider on landing, taller and thinner on take-off.
-    robot = glm::scale(robot, glm::vec3(1.0f + m_squash * 0.5f, 1.0f - m_squash, 1.0f + m_squash * 0.5f));
-    s.models.push_back({m_robotModel.get(), robot});
+    body = glm::scale(body, glm::vec3(1.0f + m_squash * 0.5f, 1.0f - m_squash, 1.0f + m_squash * 0.5f));
+    s.models.push_back({m_playerModel.get(), body});
+
+    // The eyes blink every few seconds: squashed flat for a moment around their centre.
+    const float blinkPhase = std::fmod(t, 3.7f);
+    const float blink = blinkPhase < 0.15f ? 1.0f - 0.9f * std::sin(3.14159f * blinkPhase / 0.15f) : 1.0f;
+    const glm::vec3 eyesCentre(0.0f, 1.175f, 0.27f); // in the model's own space (see gen_assets.py)
+    glm::mat4 eyes = glm::translate(body, eyesCentre);
+    eyes = glm::scale(eyes, glm::vec3(1.0f, blink, 1.0f));
+    eyes = glm::translate(eyes, -eyesCentre);
+    s.models.push_back({m_eyesModel.get(), eyes});
+
+    // The lantern hangs from the staff's hook and swings (see Pendulum).
+    const glm::vec2 swing = m_lantern.angle();
+    glm::mat4 lantern = glm::translate(body, glm::vec3(0.33f, 1.44f, 0.335f)); // the hook, in the model's space
+    lantern = glm::rotate(lantern, swing.y, glm::vec3(1.0f, 0.0f, 0.0f));       // backwards / forwards
+    lantern = glm::rotate(lantern, swing.x, glm::vec3(0.0f, 0.0f, 1.0f));       // side to side
+    s.models.push_back({m_lanternModel.get(), lantern});
+
+    // The scarf's two tails hang from the back of the neck. They swing back the faster
+    // the player runs, float up while falling, and flutter a little all the time.
+    for (int k = 0; k < 2; ++k) {
+        const float side = k == 0 ? -0.07f : 0.07f;
+        const float swing = 0.15f + 1.05f * run + 0.9f * fall +
+                            (0.06f + 0.12f * run) * std::sin(t * (7.0f + 2.0f * static_cast<float>(k)) + static_cast<float>(k));
+        glm::mat4 tail = glm::translate(body, glm::vec3(side, 1.0f, -0.2f));
+        tail = glm::rotate(tail, std::min(swing, 1.5f), glm::vec3(1.0f, 0.0f, 0.0f)); // swings back (towards -Z)
+        tail = glm::rotate(tail, side * 1.5f, glm::vec3(0.0f, 0.0f, 1.0f));           // the two tails splay apart
+        s.models.push_back({m_scarfModel.get(), tail});
+    }
     s.shadowFocus = centre; // the shadow map follows the player
     s.playerFeet = feet;    // for the landing marker
 
     s.worldLight = worldLight();
-    addPickupsAndLighthouse(s);
+    addPickupsAndLighthouse(s, lantern);
     return s;
 }
 
-void App::addPickupsAndLighthouse(RenderScene& s) const {
+void App::addPickupsAndLighthouse(RenderScene& s, const glm::mat4& lanternModel) const {
     const float t = m_world->time();
     const glm::vec3 playerCentre = m_player.centre();
     const glm::vec3 warm(1.0f, 0.78f, 0.45f); // the colour of the light in this world
@@ -610,18 +661,19 @@ void App::addPickupsAndLighthouse(RenderScene& s) const {
     // the nearest light particles.
     std::vector<PointLight> lights;
 
-    // The light the scavenger carries: a small orb floating above it that grows brighter
-    // and lights a wider circle with every particle gathered.
+    // The light the scavenger carries: an orb inside the lantern on its staff that grows
+    // brighter and lights a wider circle with every particle gathered.
     const float carried = m_world->totalCrystals() > 0
                               ? static_cast<float>(m_world->collectedCount()) / static_cast<float>(m_world->totalCrystals())
                               : 0.0f;
     if (m_screen == GameScreen && m_state == State::Playing) { // gone once delivered to the lighthouse
-        const glm::vec3 lantern = playerCentre + glm::vec3(0.0f, 1.3f + 0.08f * std::sin(t * 3.0f), 0.0f);
-        const float orb = 0.5f + 0.5f * carried;
+        // The middle of the lantern's glass, in the lantern model's own space (see gen_assets.py).
+        const glm::vec3 lantern = glm::vec3(lanternModel * glm::vec4(0.0f, -0.21f, 0.0f, 1.0f));
+        const float orb = (0.22f + 0.22f * carried) * (0.92f + 0.08f * std::sin(t * 11.0f)); // flickers like a flame
         ModelInstance core{m_orbModel.get(), glm::scale(glm::translate(glm::mat4(1.0f), lantern), glm::vec3(orb))};
         core.glowScale = 0.35f + 0.25f * carried;
         s.models.push_back(core);
-        halo(lantern, orb * 2.5f, warm * (0.1f + 0.25f * carried));
+        halo(lantern, 0.6f + 1.0f * carried, warm * (0.12f + 0.28f * carried));
         lights.push_back({lantern, warm * (0.7f + 1.0f * carried), 5.0f + 7.0f * carried});
     }
 

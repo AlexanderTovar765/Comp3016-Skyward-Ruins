@@ -209,6 +209,33 @@ Each entry has the same fields. The **"I changed / decided"** and **"I learned"*
 - **I changed / decided:**
 - **I learned:**
 
+### 12. Milestone 1.5: the scavenger (12 Dec)
+
+- **I asked for:** the player redesigned, because a robot no longer fitted the story. From three directions the AI offered (hooded wanderer, sky scavenger, lamp spirit), **I chose the hooded wanderer**.
+- **The AI produced:**
+  - a new `make_player` in `gen_assets.py`: cloak, hood with a drooping point, shadowed face with glowing eyes, scarf, boots, and a staff with a hanging lantern
+  - a separate scarf-tail model, swung by run and fall speed in `App::buildScene`
+  - the carried light moved from above the head into the lantern
+  - new `cone` and offset `frustum` helpers in the generator
+- **Checked by:**
+  - AI: 48 tests passing; close-up screenshots from the front, side and behind while running, plus in-game shots; a Debug build with no OpenGL errors.
+  - Fixed after the first look: the hood's point stood straight up like a wizard's hat, so it was rebuilt as a cone leaning backwards.
+  - Me: ☐ played it in VS 2022.
+- **Then I asked for:** the character to be more polished (I liked the shape-based look).
+- **The AI produced:**
+  - smooth-surface helpers (`surface`, `lathe`, `tube`, `ellipsoid`, `torus`) with per-vertex normals
+  - a rebuilt character: a folded cloak, a shoulder cape, a belt and buckle, a hood rim, a scarf with a knot, tapered tails with a stripe and fringe, a round staff, and a separate lantern model
+  - movement: the lantern swinging (`game/Pendulum`, with a test), the body leaning and bobbing
+- **Checked by:** AI: 49 tests passing; close-ups from the front, side and back, and while running; a Debug build with no OpenGL errors. The hood's point was shortened after the side view looked like a horn.
+- **Then I noticed:** the character looked antagonistic (a dark hood with a shadowed face and glowing eyes), and asked for a more light-hearted feel.
+- **The AI changed:**
+  - a visible round face with big shiny eyes, rosy cheeks and a small smile
+  - the eyes as a separate model, so they can blink every few seconds
+  - a warm teal cloak with a cream cape and hood rim, and a bigger, rounder hood with a pom-pom
+- **Checked by:** AI: close-ups of the face and from three-quarters. The face first intersected the inside of the hood, leaving a band across the forehead; it was rebuilt as a flatter disc that sits in front of the hood.
+- **I changed / decided:**
+- **I learned:**
+
 ---
 
 ## Lecture notes (study aid, not submitted code)

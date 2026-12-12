@@ -49,7 +49,7 @@ public:
     float facingYaw() const { return m_facingYaw; }
     // Moves the player sideways without touching its speed, e.g. out of the lighthouse tower.
     void nudge(const glm::vec3& offset) { m_centre += offset; }
-    // Turns the robot to face `yaw` (in the same convention as facingYaw), e.g. after a restart.
+    // Turns the player to face `yaw` (in the same convention as facingYaw), e.g. after a restart.
     void setFacingYaw(float yaw) { m_facingYaw = yaw; }
 
     // Tuning (public so tests and the game can reason about it)

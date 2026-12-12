@@ -14,6 +14,7 @@
 #include "game/Primitives.h"
 #include "game/HighScores.h"
 #include "game/Lighthouse.h"
+#include "game/Pendulum.h"
 #include "game/Story.h"
 #include "game/RunState.h"
 #include "util/Noise.h"
@@ -969,6 +970,34 @@ TEST(story_text_uses_only_characters_the_font_can_draw) {
         }
     }
     CHECK(missing == 0);
+}
+
+// ---------------------------------------------------------------- Milestone 1.5
+
+TEST(lantern_swings_back_when_running_and_settles) {
+    Pendulum p;
+    const float dt = 1.0f / 120.0f;
+    for (int i = 0; i < 240; ++i) p.update(dt, glm::vec2(0.0f));
+    CHECK(glm::length(p.angle()) < 1e-6f);             // hanging still, it stays still
+    // Speeding up forwards: it swings backwards (positive y) and holds there.
+    for (int i = 0; i < 360; ++i) p.update(dt, glm::vec2(0.0f, 8.0f));
+    CHECK(p.angle().y > 0.1f);
+    CHECK_NEAR(p.angle().y, Pendulum::kResponse * 8.0f, 0.02f);
+    CHECK(std::abs(p.angle().x) < 1e-4f);
+    // Stop accelerating: it swings back and settles to hanging straight within 2 seconds.
+    bool swungPast = false;
+    for (int i = 0; i < 240; ++i) {
+        p.update(dt, glm::vec2(0.0f));
+        swungPast = swungPast || p.angle().y < 0.0f;    // overshoots a little, like a real pendulum
+    }
+    CHECK(swungPast);
+    CHECK(glm::length(p.angle()) < 0.01f);
+    // Moving sideways swings it the other way; a huge jolt never swings it past the limit.
+    for (int i = 0; i < 120; ++i) p.update(dt, glm::vec2(500.0f, 0.0f));
+    CHECK(p.angle().x < 0.0f);
+    CHECK(p.angle().x >= -Pendulum::kMaxAngle - 1e-6f);
+    p.reset();
+    CHECK(glm::length(p.angle()) == 0.0f);
 }
 
 } // This part of the code is for the namespace

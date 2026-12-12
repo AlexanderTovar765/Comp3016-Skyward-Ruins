@@ -7,6 +7,7 @@
 #include "game/OrbitCamera.h"
 #include "game/Player.h"
 #include "game/HighScores.h"
+#include "game/Decor.h"
 #include "game/Lighthouse.h"
 #include "game/Pendulum.h"
 #include "game/RunState.h"
@@ -92,7 +93,14 @@ private:
     std::unique_ptr<Model> m_lighthouseModel;
     std::unique_ptr<Model> m_lampModel;
     std::unique_ptr<Model> m_beamModel;
-    std::unique_ptr<Model> m_heartModel;    // extra-life pick-up
+    std::unique_ptr<Model> m_heartModel;    // (no longer drawn: spare lanterns use m_lanternModel)
+    // Cosy pass: fluffy clouds for cloud platforms, lamp posts and bunting.
+    std::unique_ptr<Model> m_cloudModel;
+    std::unique_ptr<Model> m_lampPostModel;
+    std::unique_ptr<Model> m_buntingPoleModel;
+    std::unique_ptr<Model> m_buntingModel;
+    std::vector<Decoration> m_decor;        // where they go on this level
+    float m_puffTime = 0.0f;                // a cloud puff after a tumble: counts down from kPuffTime
     std::unique_ptr<IAudio> m_audio;        // irrKlang, or silent if built without it
 
     // Screens: title -> instructions -> game. Esc goes back one step.

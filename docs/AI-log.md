@@ -236,6 +236,29 @@ Each entry has the same fields. The **"I changed / decided"** and **"I learned"*
 - **I changed / decided:**
 - **I learned:**
 
+### 13. Cosy pass: Little Lantern (12 Dec)
+
+- **I decided:** the name Skyward Ruins no longer fitted after the character redesign. From the AI's list of name ideas I chose **Little Lantern**, and I rename the repository myself.
+- **I asked for:** ideas to make the game cosier while keeping its fundamentals. From seven suggestions I chose four:
+  1. a gentler story and wording
+  2. homely platforms
+  3. kinder falls with lantern lives
+  4. a softer UI
+- **The AI produced:**
+  - a rewritten intro, relit lines and on-screen text
+  - wooden plank tops with moss and flowers, and crate, cloud and frost looks (`lit.frag`)
+  - cloud puff, lamp post and bunting models
+  - `game/Decor`, which places the decorations, with a test
+  - a cloud puff and pop when you tumble, lantern life icons (a new glyph) and a spare-lantern pick-up
+  - rounded UI panels via a signed distance function in `ui.frag`, and the candle fuel meter
+  - the README rewrite
+- **Checked by:**
+  - AI: 50 tests passing; screenshots of every screen and platform type, a tumble, the spare lantern, game over and the high scores; a Debug build with no OpenGL errors.
+  - Fixed during the checks: dark spots on top of the clouds (normals at the poles of rounded shapes), and the instructions key crowding the prompt.
+  - Me: ☐ played it in VS 2022.
+- **I changed / decided:**
+- **I learned:**
+
 ---
 
 ## Lecture notes (study aid, not submitted code)

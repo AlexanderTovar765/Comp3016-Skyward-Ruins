@@ -8,6 +8,9 @@ Writes:
   assets/models/scarf_tail.obj|.mtl  one tail of the scavenger's scarf, drawn twice and swung by the game
   assets/models/lantern.obj|.mtl     the scavenger's lantern, which swings from its staff
   assets/models/eyes.obj|.mtl        the scavenger's eyes (separate so they can blink)
+  assets/models/cloud_puff.obj|.mtl  a fluffy cloud, drawn in place of the box for cloud platforms (cosy pass)
+  assets/models/lamp_post.obj|.mtl   a little lamp post that stands on some platforms (cosy pass)
+  assets/models/bunting_pole.obj|.mtl and bunting.obj|.mtl  poles and a garland of flags along platform edges
   assets/models/crystal.obj|.mtl  hexagonal bipyramid collectable
   assets/models/portal.obj|.mtl   exit portal ring with a glowing core
   assets/models/heart.obj|.mtl    extra-life pick-up (playtest round 1)
@@ -113,6 +116,10 @@ class ObjBuilder:
             n = [du[1] * dv[2] - du[2] * dv[1], du[2] * dv[0] - du[0] * dv[2], du[0] * dv[1] - du[1] * dv[0]]
             p = pt(i, j)
             out = [p[k] - inside[k] for k in range(3)]
+            if sum(x * x for x in n) < 1e-14:
+                # At a pole (e.g. the top of a sphere) the grid squeezes to a point and has
+                # no direction of its own: point the normal straight away from the inside.
+                return norm(out)
             if sum(n[k] * out[k] for k in range(3)) < 0:
                 n = [-x for x in n]
             return norm(n)
@@ -520,6 +527,68 @@ def make_beam():
     o.save("beam", {"beam": ((1.0, 0.9, 0.6), (1.0, 0.9, 0.6))})
 
 
+def make_cozy_decor():
+    """Cosy pass (Little Lantern): a fluffy cloud for cloud platforms, a lamp post, and
+    bunting. All face +Z with their base at y = 0 unless noted."""
+    # A cloud made of overlapping puffs, filling the cube -1..1 (so the game scales it to
+    # the platform's half-size exactly like the box it replaces). The top is fairly flat,
+    # so standing on it looks right.
+    c = ObjBuilder()
+    c.material("cloud")
+    c.ellipsoid((0.0, 0.05, 0.0), (0.95, 0.85, 0.95), 24, 14)
+    for x, z, r in ((-0.55, -0.5, 0.55), (0.6, -0.45, 0.5), (-0.5, 0.55, 0.5), (0.55, 0.55, 0.55),
+                    (0.0, -0.75, 0.42), (0.0, 0.75, 0.42), (-0.8, 0.0, 0.45), (0.8, 0.05, 0.45)):
+        c.ellipsoid((x, 0.15, z), (r, r * 0.75, r), 16, 10)
+    for x, z in ((-0.35, -0.2), (0.3, 0.25), (0.25, -0.35), (-0.3, 0.35)):
+        c.ellipsoid((x, 0.45, z), (0.45, 0.48, 0.45), 16, 10)   # bumps on top
+    c.save("cloud_puff", {"cloud": ((0.97, 0.90, 1.00), (0.10, 0.08, 0.12))})
+
+    # A small lamp post: a dark iron post with a little lamp at the top (about 1.6 tall).
+    l = ObjBuilder()
+    l.material("iron")
+    l.lathe([(0.12, 0.0), (0.11, 0.06), (0.05, 0.10)], seg=16)    # foot
+    l.tube((0.0, 0.08, 0.0), (0.0, 1.38, 0.0), 0.035, 0.028, 10)  # post
+    l.lathe([(0.10, 1.38), (0.10, 1.41)], seg=16)                  # lamp base
+    for i in range(4):
+        a = math.pi / 4 + i * math.pi / 2
+        x, z = 0.075 * math.cos(a), 0.075 * math.sin(a)
+        l.tube((x, 1.41, z), (x, 1.56, z), 0.008, 0.008, 5, caps=False)
+    l.lathe([(0.12, 1.56), (0.10, 1.59), (0.03, 1.65), (0.0, 1.68)], seg=16)  # roof
+    l.material("glow")
+    l.ellipsoid((0.0, 1.485, 0.0), (0.055, 0.07, 0.055), 10, 8)     # the flame
+    l.save("lamp_post", {"iron": ((0.16, 0.15, 0.16), (0, 0, 0)), "glow": ((1.0, 0.85, 0.55), (1.0, 0.75, 0.40))})
+
+    # Bunting: a wooden pole (1.3 tall), and one garland piece from x = 0 to x = 1 that
+    # sags in the middle with three little flags. The game repeats the piece along an edge.
+    pole = ObjBuilder()
+    pole.material("wood")
+    pole.tube((0.0, 0.0, 0.0), (0.0, 1.3, 0.0), 0.03, 0.025, 8)
+    pole.ellipsoid((0.0, 1.32, 0.0), (0.04, 0.04, 0.04), 8, 6)
+    pole.save("bunting_pole", {"wood": ((0.40, 0.27, 0.15), (0, 0, 0))})
+
+    b = ObjBuilder()
+    def sag(t):
+        return -0.14 * 4 * t * (1 - t)
+    b.material("string")
+    steps = 8
+    for i in range(steps):
+        t0, t1 = i / steps, (i + 1) / steps
+        b.tube((t0, sag(t0), 0.0), (t1, sag(t1), 0.0), 0.006, 0.006, 5, caps=False)
+    for k, t in enumerate((0.2, 0.5, 0.8)):
+        b.material(("flag_a", "flag_b", "flag_c")[k])
+        w = 0.09
+        top0, top1 = (t - w, sag(t - w), 0.0), (t + w, sag(t + w), 0.0)
+        tip = (t, sag(t) - 0.2, 0.0)
+        b.tri(top0, tip, top1)                                # front
+        b.tri(top1, tip, top0)                                # and back, so both sides show
+    b.save("bunting", {
+        "string": ((0.85, 0.80, 0.70), (0, 0, 0)),
+        "flag_a": ((0.85, 0.25, 0.22), (0.05, 0.01, 0.01)),
+        "flag_b": ((0.95, 0.85, 0.55), (0.05, 0.04, 0.02)),
+        "flag_c": ((0.20, 0.55, 0.55), (0.01, 0.03, 0.03)),
+    })
+
+
 # --------------------------------------------------------------------------- WAV synthesis
 
 RATE = 22050
@@ -608,6 +677,7 @@ def main():
     make_lighthouse()
     make_orb()
     make_beam()
+    make_cozy_decor()
 
     save_wav("jump.wav", sweep(320, 720, 0.16, square))
     save_wav("land.wav", noise_burst(0.12, 0.08, seed=2))

@@ -1,4 +1,4 @@
-// This part of the code provides info for Skyward Ruins - a procedurally generated 3D platformer in C++ / OpenGL 4.5.
+// This part of the code provides info for Little Lantern (formerly Skyward Ruins) - a procedurally generated 3D platformer in C++ / OpenGL 4.5.
 // Milestone 1: window, shaders, fly camera, procedural sky and level generation.
 // Milestone 2: player controller, collision, fixed-timestep physics, third-person camera.
 // Milestone 2.5: moving platforms and bounce pads.

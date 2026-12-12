@@ -16,6 +16,10 @@ UiRenderer::UiRenderer(const std::string& shaderDir)
     glVertexAttribPointer(0, 2, GL_FLOAT, GL_FALSE, sizeof(UiVertex), reinterpret_cast<void*>(offsetof(UiVertex, pixel)));
     glEnableVertexAttribArray(1);
     glVertexAttribPointer(1, 4, GL_FLOAT, GL_FALSE, sizeof(UiVertex), reinterpret_cast<void*>(offsetof(UiVertex, color)));
+    glEnableVertexAttribArray(2);
+    glVertexAttribPointer(2, 4, GL_FLOAT, GL_FALSE, sizeof(UiVertex), reinterpret_cast<void*>(offsetof(UiVertex, shape)));
+    glEnableVertexAttribArray(3);
+    glVertexAttribPointer(3, 1, GL_FLOAT, GL_FALSE, sizeof(UiVertex), reinterpret_cast<void*>(offsetof(UiVertex, radius)));
     glBindVertexArray(0);
 }
 
@@ -32,6 +36,16 @@ void UiRenderer::begin(glm::ivec2 screenSize) {
 void UiRenderer::rect(float x, float y, float w, float h, const glm::vec4& c) {
     // Two triangles per rectangle.
     const UiVertex a{{x, y}, c}, b{{x + w, y}, c}, d{{x + w, y + h}, c}, e{{x, y + h}, c};
+    m_vertices.insert(m_vertices.end(), {a, b, d, a, d, e});
+}
+
+void UiRenderer::roundRect(float x, float y, float w, float h, float radius, const glm::vec4& c) {
+    const glm::vec2 half(w * 0.5f, h * 0.5f);
+    const float r = std::min(radius, std::min(half.x, half.y));
+    const auto v = [&](float px, float py) {
+        return UiVertex{{px, py}, c, glm::vec4(px - (x + half.x), py - (y + half.y), half.x, half.y), r};
+    };
+    const UiVertex a = v(x, y), b = v(x + w, y), d = v(x + w, y + h), e = v(x, y + h);
     m_vertices.insert(m_vertices.end(), {a, b, d, a, d, e});
 }
 

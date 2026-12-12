@@ -93,6 +93,7 @@ add_library(sr_core STATIC
     src/game/HighScores.cpp
     src/game/Lighthouse.cpp
     src/game/Pendulum.cpp
+    src/game/Decor.cpp
     src/game/Story.cpp
     src/game/Primitives.cpp
     src/util/PixelFont.cpp

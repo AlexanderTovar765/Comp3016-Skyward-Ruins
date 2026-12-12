@@ -26,19 +26,21 @@ constexpr float kLighthouseReach = 2.0f;      // how close (sideways) to the lig
 constexpr float kTowerRadius = 1.3f;          // the player is kept this far from the tower's centre
 constexpr float kHeartPickupRadius = 1.2f;    // distance from the player's centre that collects a heart
 constexpr float kIceTraction = 0.12f;         // how much grip the player has on ice (1 = normal)
+constexpr float kPuffTime = 0.8f;             // how long the "a cloud caught you" puff lasts
 constexpr float kBannerTime = 3.0f;           // how long "LEVEL N" stays on screen
 constexpr float kNewTypeBannerTime = 6.0f;    // longer when it introduces a new platform type
 
 glm::vec4 platformColour(const PlatformDesc& p, size_t index) {
     switch (p.type) {
-    case PlatformType::Start:  return {0.30f, 0.55f, 0.30f, 1.0f};
-    case PlatformType::Moving: return {0.25f, 0.42f, 0.85f, 1.0f};
-    case PlatformType::Bounce: return {0.95f, 0.45f, 0.10f, 1.0f};
-    case PlatformType::Goal:   return {0.55f, 0.35f, 0.90f, 1.0f};
-    case PlatformType::Crumbling: return {0.70f, 0.38f, 0.26f, 1.0f}; // cracked clay
-    case PlatformType::Lift:   return {0.15f, 0.68f, 0.60f, 1.0f};    // teal
-    case PlatformType::Cloud:  return {0.66f, 0.54f, 1.00f, 1.0f};    // lavender, to stand out from the white cloud sea
-    case PlatformType::Ice:    return {0.62f, 0.86f, 1.00f, 1.0f};
+    // Cosy pass: softer, warmer colours. They tint the wooden tops and the stone sides.
+    case PlatformType::Start:  return {0.45f, 0.72f, 0.40f, 1.0f};    // meadow green
+    case PlatformType::Moving: return {0.40f, 0.60f, 0.98f, 1.0f};    // painted blue
+    case PlatformType::Bounce: return {1.00f, 0.58f, 0.28f, 1.0f};    // peach
+    case PlatformType::Goal:   return {0.72f, 0.55f, 0.95f, 1.0f};    // lilac
+    case PlatformType::Crumbling: return {0.95f, 0.80f, 0.60f, 1.0f}; // crate (wood is drawn in the shader)
+    case PlatformType::Lift:   return {0.38f, 0.82f, 0.72f, 1.0f};    // mint
+    case PlatformType::Cloud:  return {0.97f, 0.90f, 1.00f, 1.0f};    // (drawn as a fluffy cloud model)
+    case PlatformType::Ice:    return {0.70f, 0.88f, 1.00f, 1.0f};
     case PlatformType::Normal: break;
     }
     // This part of the code is for the slight per-platform variation so the path doesn't look copy-pasted.
@@ -53,10 +55,10 @@ bool newTypeBanner(int level, std::string& title, std::string& text) {
             continue;
         }
         switch (t) {
-        case PlatformType::Crumbling: title = "NEW: CRUMBLING PLATFORMS"; text = "THEY SHAKE, THEN FALL AWAY - KEEP MOVING"; break;
-        case PlatformType::Lift:      title = "NEW: LIFTS"; text = "THEY RISE AND SINK - TIME YOUR JUMP"; break;
-        case PlatformType::Cloud:     title = "NEW: CLOUD PLATFORMS"; text = "THEY FLICKER, THEN VANISH FOR A MOMENT"; break;
-        default:                      title = "NEW: ICE"; text = "SLIPPERY - HARD TO STOP AND TURN"; break;
+        case PlatformType::Crumbling: title = "NEW: WOBBLY CRATES"; text = "THEY WOBBLE, THEN TUMBLE DOWN - HOP ALONG QUICKLY"; break;
+        case PlatformType::Lift:      title = "NEW: LIFTS"; text = "UP AND DOWN THEY GO - TIME YOUR HOP"; break;
+        case PlatformType::Cloud:     title = "NEW: FLUFFY CLOUDS"; text = "THEY DRIFT AWAY FOR A MOMENT, THEN PUFF BACK"; break;
+        default:                      title = "NEW: FROSTY PLANKS"; text = "SLIPPERY UNDERFOOT - TAKE IT SLOWLY"; break;
         }
         return true;
     }
@@ -75,7 +77,7 @@ std::string App::topScoreText() const {
 
 App::App(const AppOptions& options, const std::string& resourceRoot)
     : m_options(options),
-      m_window(WindowConfig{options.width, options.height, "Skyward Ruins", options.vsync, false, true, 4}),
+      m_window(WindowConfig{options.width, options.height, "Little Lantern", options.vsync, false, true, 4}),
       m_generator(m_physics),
       m_camera({0.0f, 9.0f, 16.0f}, 0.0f, -0.4f),
       m_player(m_physics) {
@@ -84,6 +86,10 @@ App::App(const AppOptions& options, const std::string& resourceRoot)
     m_scarfModel = std::make_unique<Model>(resourceRoot + "assets/models/scarf_tail.obj");
     m_lanternModel = std::make_unique<Model>(resourceRoot + "assets/models/lantern.obj");
     m_eyesModel = std::make_unique<Model>(resourceRoot + "assets/models/eyes.obj");
+    m_cloudModel = std::make_unique<Model>(resourceRoot + "assets/models/cloud_puff.obj");
+    m_lampPostModel = std::make_unique<Model>(resourceRoot + "assets/models/lamp_post.obj");
+    m_buntingPoleModel = std::make_unique<Model>(resourceRoot + "assets/models/bunting_pole.obj");
+    m_buntingModel = std::make_unique<Model>(resourceRoot + "assets/models/bunting.obj");
     m_orbModel = std::make_unique<Model>(resourceRoot + "assets/models/orb.obj");
     m_lighthouseModel = std::make_unique<Model>(resourceRoot + "assets/models/lighthouse.obj");
     m_lampModel = std::make_unique<Model>(resourceRoot + "assets/models/lighthouse_lamp.obj");
@@ -167,6 +173,7 @@ void App::handleMenuInput() {
 void App::generate(uint32_t seed) {
     m_options.seed = seed;
     m_level = m_generator.generate(seed, m_run.levelNumber());
+    m_decor = placeDecorations(m_level);
     std::printf("Level %d (seed %u): %zu platforms, %zu crystal spots%s\n", m_level.levelNumber, seed,
                 m_level.platforms.size(), m_level.crystals.size(), m_level.hasBranch() ? ", bonus path" : "");
 
@@ -284,9 +291,13 @@ void App::loseLife(const std::string& reason) {
         return;
     }
     m_audio->play(Sound::Fall);
-    const std::string left = m_run.lives() == 1 ? "LAST LIFE!" : std::to_string(m_run.lives()) + " LIVES LEFT";
-    showMessage(reason.empty() ? left : reason + " - " + left, false);
+    const std::string left = m_run.lives() == 1 ? "LAST LANTERN!" : std::to_string(m_run.lives()) + " LANTERNS LEFT";
+    showMessage(reason.empty() ? "WHOOPS! " + left : reason + " - " + left, false);
     respawn();
+    // Cosy pass: a kind landing. A puff of cloud catches the player at the checkpoint and
+    // they pop back into shape.
+    m_puffTime = kPuffTime;
+    m_squash = 0.4f;
 }
 
 float App::worldLight() const {
@@ -443,12 +454,13 @@ void App::fixedUpdate(float dt) {
     m_prevPlayerCentre = m_player.centre();
     m_bannerTime = std::max(0.0f, m_bannerTime - dt);
     m_messageTime = std::max(0.0f, m_messageTime - dt);
+    m_puffTime = std::max(0.0f, m_puffTime - dt);
 
     // The lighthouse burns down while you play. If it goes out, the dark takes a life.
     // After the light is delivered it ignites over a few seconds, then the level is complete.
     if (m_screen == GameScreen && (m_state == State::Playing || m_state == State::Igniting)) {
         if (m_lighthouse.update(dt) && m_state == State::Playing) {
-            loseLife("THE DARK TOOK A LIFE");
+            loseLife("YOUR LANTERN FLICKERED OUT");
         }
         if (m_state == State::Igniting && m_lighthouse.fullyLit()) {
             m_state = State::Won;
@@ -519,7 +531,7 @@ void App::fixedUpdate(float dt) {
     // Extra-life hearts, at the end of bonus side paths.
     if (m_world->collectHeartsNear(m_player.centre(), kHeartPickupRadius) > 0) {
         m_audio->play(Sound::ExtraLife);
-        showMessage(m_run.gainLife() ? "+1 LIFE" : "LIVES FULL", true);
+        showMessage(m_run.gainLife() ? "+1 LANTERN" : "LANTERNS FULL", true);
     }
 
     // Light particles (the level's "crystals"): collected by touching them. Each one also
@@ -584,12 +596,19 @@ RenderScene App::buildScene(float time, float alpha) const {
         // This part of the code is for the cube mesh spans -1..1, so scaling by the half-extents gives the platform's size.
         // Moving platforms are drawn blended between physics steps, like the player.
         const glm::mat4 model = glm::scale(glm::translate(glm::mat4(1.0f), m_world->platformCentre(i, alpha)), p.halfExtents * size);
-        PlatformDraw d{model, platformColour(p, i)};
         // Warning flash: a crumbling platform about to fall, or a cloud about to vanish.
         const float warning = m_world->platformWarning(i);
+        if (p.type == PlatformType::Cloud) {
+            // Cosy pass: cloud platforms are drawn as a fluffy cloud model filling the same box.
+            ModelInstance cloud{m_cloudModel.get(), model};
+            cloud.extraEmissive = glm::vec3(0.6f, 0.15f, 0.1f) * warning;
+            s.models.push_back(cloud);
+            continue;
+        }
+        PlatformDraw d{model, platformColour(p, i)};
         d.color = glm::mix(d.color, glm::vec4(1.0f, 0.35f, 0.25f, 1.0f), 0.55f * warning);
         d.textureOrigin = p.centre; // keeps the texture still on the platform as it moves
-        d.surface = p.type == PlatformType::Cloud ? 1.0f : p.type == PlatformType::Ice ? 2.0f : 0.0f;
+        d.surface = p.type == PlatformType::Ice ? 2.0f : p.type == PlatformType::Crumbling ? 3.0f : 0.0f;
         s.platforms.push_back(d);
     }
 
@@ -717,7 +736,51 @@ void App::addPickupsAndLighthouse(RenderScene& s, const glm::mat4& lanternModel)
         }
     }
 
-    // Extra-life hearts: spin and bob above the end of bonus paths, with a soft red light.
+    // Cosy decorations (see game/Decor): lamp posts with a soft glow, and bunting strung
+    // between two poles. The bunting is made of short garland pieces, so long edges get
+    // more flags instead of stretched ones.
+    for (const Decoration& d : m_decor) {
+        if (d.kind == Decoration::Kind::LampPost) {
+            s.models.push_back({m_lampPostModel.get(), glm::translate(glm::mat4(1.0f), d.a)});
+            halo(d.a + glm::vec3(0.0f, 1.485f, 0.0f), 0.55f, warm * 0.35f);
+            continue;
+        }
+        s.models.push_back({m_buntingPoleModel.get(), glm::translate(glm::mat4(1.0f), d.a)});
+        s.models.push_back({m_buntingPoleModel.get(), glm::translate(glm::mat4(1.0f), d.b)});
+        const glm::vec3 span = d.b - d.a;
+        const float length = glm::length(span);
+        if (length < 0.1f) {
+            continue;
+        }
+        const int pieces = std::max(1, static_cast<int>(std::round(length)));
+        const float piece = length / static_cast<float>(pieces);
+        const glm::vec3 dir = span / length;
+        const float angle = std::atan2(-dir.z, dir.x); // turns the garland's +X along the edge
+        for (int k = 0; k < pieces; ++k) {
+            glm::mat4 m = glm::translate(glm::mat4(1.0f), d.a + dir * (piece * static_cast<float>(k)) + glm::vec3(0.0f, 1.25f, 0.0f));
+            m = glm::rotate(m, angle, glm::vec3(0.0f, 1.0f, 0.0f));
+            m = glm::scale(m, glm::vec3(piece, 1.0f, 1.0f));
+            s.models.push_back({m_buntingModel.get(), m});
+        }
+    }
+
+    // The "a cloud caught you" puff: little clouds that billow out round the player's feet,
+    // rise and shrink away.
+    if (m_puffTime > 0.0f) {
+        const float age = 1.0f - m_puffTime / kPuffTime; // 0 -> 1
+        const glm::vec3 feet = playerCentre - glm::vec3(0.0f, m_player.halfExtents().y, 0.0f);
+        for (int k = 0; k < 6; ++k) {
+            const float a = 6.2831853f * static_cast<float>(k) / 6.0f + 0.4f;
+            const float r = 0.35f + 0.6f * age;
+            const glm::vec3 pos = feet + glm::vec3(r * std::cos(a), 0.15f + 0.4f * age, r * std::sin(a));
+            const float size = 0.32f * (1.0f - age) * (1.0f + 0.3f * std::sin(a * 3.0f));
+            s.models.push_back({m_cloudModel.get(), glm::scale(glm::translate(glm::mat4(1.0f), pos), glm::vec3(size))});
+        }
+        halo(feet + glm::vec3(0.0f, 0.4f, 0.0f), 1.6f, glm::vec3(0.5f) * (1.0f - age));
+    }
+
+    // Spare lanterns (extra lives): a little lantern bobbing above the end of a side path,
+    // turning slowly, with a warm glow. (The rules still call them "hearts".)
     const auto& hearts = m_world->hearts();
     for (size_t i = 0; i < hearts.size(); ++i) {
         const Level::Crystal& h = hearts[i];
@@ -728,13 +791,19 @@ void App::addPickupsAndLighthouse(RenderScene& s, const glm::mat4& lanternModel)
             scale = (1.0f + age * 4.0f) * (1.0f - age / 0.3f);
         }
         const glm::vec3 pos = h.position + glm::vec3(0.0f, 0.2f * std::sin(t * 2.5f), 0.0f);
-        glm::mat4 m = glm::translate(glm::mat4(1.0f), pos);
-        m = glm::rotate(m, t * 2.0f, glm::vec3(0.0f, 1.0f, 0.0f));
-        m = glm::scale(m, glm::vec3(scale * (1.0f + 0.08f * std::sin(t * 6.0f)))); // a gentle heartbeat
-        s.models.push_back({m_heartModel.get(), m});
+        // The lantern model hangs down from its origin, with its glass 0.21 below; at 2.5x
+        // size, lift it so the glass is at `pos`.
+        const float size = 2.5f * scale;
+        glm::mat4 m = glm::translate(glm::mat4(1.0f), pos + glm::vec3(0.0f, 0.21f * size, 0.0f));
+        m = glm::rotate(m, t * 1.2f, glm::vec3(0.0f, 1.0f, 0.0f));
+        m = glm::scale(m, glm::vec3(size));
+        s.models.push_back({m_lanternModel.get(), m});
+        ModelInstance flame{m_orbModel.get(), glm::scale(glm::translate(glm::mat4(1.0f), pos), glm::vec3(0.9f * scale))};
+        flame.glowScale = 0.7f;
+        s.models.push_back(flame);
         if (!h.collected) {
-            halo(pos, 3.0f, glm::vec3(0.8f, 0.15f, 0.2f) * 0.5f);
-            lights.push_back({pos, glm::vec3(1.4f, 0.25f, 0.35f), 5.0f});
+            halo(pos, 1.8f, warm * 0.45f);
+            lights.push_back({pos, warm * 1.6f, 5.0f});
         }
     }
 
@@ -781,7 +850,7 @@ void App::updateTitle(float frameDt) {
     char buf[256];
     // The HUD shows the game state now; the title shows performance, for testing optimisations.
     const RenderStats& st = m_renderer->stats();
-    std::snprintf(buf, sizeof(buf), "Skyward Ruins | level %d | seed %u | %.0f fps | %d draw calls | platforms drawn %d/%d | models drawn %d/%d%s%s%s",
+    std::snprintf(buf, sizeof(buf), "Little Lantern | level %d | seed %u | %.0f fps | %d draw calls | platforms drawn %d/%d | models drawn %d/%d%s%s%s",
                   m_run.levelNumber(), m_options.seed, m_titleFrames / m_titleTimer, st.drawCalls, st.platformsDrawn, st.platformsTotal,
                   st.modelsDrawn, st.modelsTotal, m_frustumCulling ? "" : " | culling OFF",
                   m_shadows ? "" : " | shadows OFF", m_freeCamera ? " | FREE CAMERA" : "");

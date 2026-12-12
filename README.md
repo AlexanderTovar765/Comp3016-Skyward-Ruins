@@ -1,30 +1,30 @@
-# Skyward Ruins: The Last Lightkeeper
+# Little Lantern
 
 [![Build and test](https://github.com/AlexanderTovar765/Comp3016-Skyward-Ruins/actions/workflows/build.yml/badge.svg)](https://github.com/AlexanderTovar765/Comp3016-Skyward-Ruins/actions/workflows/build.yml)
 
-A procedurally generated 3D platformer in C++17 and **OpenGL 4.5 (core profile)**, built for COMP3016 Immersive Game Technologies.
+A cosy, procedurally generated 3D platformer in C++17 and **OpenGL 4.5 (core profile)**, built for COMP3016 Immersive Game Technologies. *(Developed as **Skyward Ruins**; renamed **Little Lantern** once the game found its identity. See [Changes from the proposal](#changes-from-the-proposal).)*
 
-**All milestones complete (5 of 5). Playtest round 1 done and acted on. Lightkeeper update added.**
+**All milestones complete (5 of 5). Playtest round 1 done and acted on. Lightkeeper update, milestone 1.5 (the character) and the cosy pass added.**
 
-> *The world below the clouds is a wasteland. What is left of civilisation lives above them, in the sky. But above the clouds it is always dark, and only the lighthouses hold the dark back. One by one, they are going out. You are the last scavenger: gather the light, carry it to the lighthouse, keep them burning.*
+> *Long ago, the sky folk moved up above the clouds. The nights up here are long and very dark, so lighthouses guide everyone safely home. But every night their fires burn a little lower, and little sparks of light drift away on the wind. You are Little Lantern: gather the stray light, carry it home, and keep the lighthouses glowing.*
 
-Each level is a winding path of floating ruins, generated from a seed, high above a moonlit sea of clouds. You play the scavenger, a small hooded wanderer with a lantern on a staff, running and jumping along the path to gather every **particle of light**. The light you gather burns inside the lantern: it glows brighter, and lights more of the dark around you, with each one. At the end of the path stands a **lighthouse**, its fire slowly dying: a meter at the top of the screen shows how long it has left, and each particle you collect feeds it a little. Bring it all the light and it **ignites**: two beams sweep out across the sky and the night turns to a warm, golden glow. If the fire goes out before you get there, the dark takes a life.
+Each level is a winding path of little floating islands, generated from a seed, high above a moonlit sea of clouds: wooden boardwalks with moss and tiny flowers round their edges, lamp posts, and bunting strung along the start and the end. You play **Little Lantern**, a small, friendly hooded wanderer with a lantern on a staff, hopping along the path to gather every **spark of light**. The light you gather burns inside the lantern: it glows brighter, and lights more of the dark around you, with each one. At the end of the path stands a **lighthouse**, its fire slowly dying: a meter at the top of the screen shows how long it has left, and each particle you collect feeds it a little. Bring it all the light and it **ignites**: two beams sweep out across the sky and the night turns to a warm, golden glow. If its candle burns down before you get there, your lantern flickers out.
 
-Blue platforms swing from side to side and carry you with them; orange bounce pads launch you up to higher platforms. You have **3 lives**: each fall costs one and sends you back to the last platform you stood on, and losing the last one is game over. Your **score is the number of lighthouses you relight**. Each level is a little longer than the last, and every level from 2 to 5 brings in a **new kind of platform**: crumbling platforms, lifts, cloud platforms that vanish for a moment, and slippery ice. Now and then a **side path** branches off to an **extra life**. If your score makes the **high-score table**, you type three initials at game over and your score is saved for next time. The HUD shows the light you've gathered, the lighthouse's fuel, your lives, time, level and score. The platforms cast real-time shadows, and sound effects and wind ambience play through irrKlang.
+Blue platforms swing from side to side and carry you with them; peach bounce pads launch you up to higher platforms. You have **3 lanterns** (lives): each tumble costs one, and a puff of cloud carries you back to the last platform you stood on. When the last one goes out, the lights rest for the night (game over). Your **score is the number of lighthouses you relight**. Each level is a little longer than the last, and every level from 2 to 5 brings in a **new kind of platform**: wobbly crates, lifts, fluffy clouds that drift away for a moment, and frosty planks. Now and then a **side path** leads to a **spare lantern**. If your score makes the **high-score table**, you type three initials and your score is saved for next time. The HUD shows the light you've gathered, the lighthouse's candle, your lanterns, time, level and score. The platforms cast real-time shadows, and sound effects and wind ambience play through irrKlang.
 
-The game opens on a **title screen**, then an **instructions screen** (goal, controls and a colour key), then the game. Esc goes back a screen, and quits from the title.
+The game opens on a **title screen**, then the **story**, then an **instructions screen** (goal, controls and a colour key), then the game. Esc goes back a screen, and quits from the title.
 
 | Title | Story | Instructions | Light gathered | Ignition | Lighthouse relit |
 |---|---|---|---|---|---|
 | ![title](docs/title.png) | ![story](docs/story.png) | ![instructions](docs/instructions.png) | ![all the light gathered](docs/portal.png) | ![the lighthouse igniting](docs/lighthouse-ignition.png) | ![level complete](docs/level-complete.png) |
 
-| New high score | High scores |
-|---|---|
-| ![entering initials](docs/high-score-entry.png) | ![high-score table](docs/game-over.png) |
+| A tumble | New high score | High scores |
+|---|---|---|
+| ![a cloud catches Little Lantern](docs/tumble.png) | ![entering initials](docs/high-score-entry.png) | ![high-score table](docs/game-over.png) |
 
 ![screenshot](docs/screenshot.png)
 
-*The four platform types added after playtest round 1, each from the level it first appears on: crumbling (level 2), lift (3), cloud (4) and ice (5).*
+*The four platform types added after playtest round 1, each from the level it first appears on: wobbly crates (level 2), lifts (3), fluffy clouds (4) and frosty planks (5).*
 
 ![new platform types](docs/new-platforms.png)
 
@@ -90,6 +90,23 @@ The game opens on a **title screen**, then an **instructions screen** (goal, con
 | **Sound (irrKlang)** *(milestone 5)* | `audio/Audio` | Jump, land, bounce, collect, portal-open, fall and win effects, plus looping wind. Behind an `IAudio` interface: without the irrKlang SDK the game builds with a silent version, so it always runs. The sounds are synthesised by `tools/gen_assets.py` |
 | **Squash & stretch** *(milestone 5)* | `app/App` | The player stretches on take-off and squashes on landing (more for harder landings), then springs back |
 | **Locked / open portal** *(milestone 5)* | `shaders/lit.frag` | A locked portal is drawn nearly grey (`uSaturation`) with its glow off, so its state reads at a glance |
+
+### Cosy pass: Little Lantern
+
+Once the character was redesigned to be friendly, the darker "last scavenger in a wasteland" tone no longer fitted, and the game was renamed **Little Lantern**. The cosy pass changes how everything *feels* while keeping how everything *works*: the levels, platform rules, physics, lives, the lighthouse's fuel and all the tests are unchanged.
+
+| Area | What changed | Where |
+|---|---|---|
+| **Story and wording** | A warm intro (the sky folk, lighthouses guiding everyone home, little sparks drifting away), gentle relit lines ("a kettle is whistling somewhere nearby"), and softer words everywhere: "your lantern flickered out", "WHOOPS! 2 lanterns left", "Goodnight – the lights rest for tonight" | `game/Story.cpp`, `app/Hud.cpp`, `app/Menus.cpp`, `App.cpp` |
+| **Homely platforms** | Wooden plank tops on warm stone, with moss and tiny pink, yellow and white flowers round each rim; softer platform colours | `woodPlanks` and `mossAndFlowers` in `shaders/lit.frag` |
+| | Crumbling platforms are **wobbly crates** (light wood with a dark frame and a diagonal brace) | `SURFACE_CRATE` in `lit.frag` |
+| | Cloud platforms are **fluffy clouds** made of overlapping puffs, drawn as a model filling the same box as the collider | `cloud_puff.obj`, `App::buildScene` |
+| | Ice is **frosty planks** that glitter | `SURFACE_ICE` in `lit.frag` |
+| | **Lamp posts** on about a third of the bigger platforms, and **bunting** along the start and goal platforms (built from short garland pieces, so long edges get more flags rather than stretched ones) | `game/Decor` (placement, tested), `lamp_post.obj`, `bunting*.obj` |
+| **Kinder falls** | A tumble brings a **puff of little clouds** at the checkpoint and a bouncy pop back into shape. Lives are **little lantern icons** (a new `%` pixel-font glyph), and the extra-life pick-up is a **spare lantern** | `App::loseLife`, `util/PixelFont.cpp` |
+| **Softer UI** | **Rounded, warm panels** and cream text throughout. Rounded corners are done in the UI fragment shader with a **signed distance function** (each vertex knows its position inside its rectangle), so the whole UI is still **one draw call**. The lighthouse's fuel is a **candle** that burns down, with a flickering flame | `gfx/UiRenderer` (`roundRect`), `shaders/ui.vert`, `shaders/ui.frag`, `app/Hud.cpp` |
+
+The models are generated like the others, in `make_cozy_decor` in `tools/gen_assets.py`. Making them also fixed a small bug in the smooth-surface helper: at the very top of a rounded shape the normal had no direction and came out as zero, which showed as a dark spot. It now points straight out from the shape there (this also fixed tiny spots on the character's hood and eyes).
 
 ### Lightkeeper update (identity and narrative)
 
@@ -159,7 +176,7 @@ Options: `--seed N`, `--width W --height H`, `--no-vsync`, `--screen title|instr
 
 ## Testing
 
-`sr_tests` (run with `ctest --output-on-failure`) has 49 tests and about 28,900 checks. They cover:
+`sr_tests` (run with `ctest --output-on-failure`) has 50 tests and about 32,300 checks. They cover:
 - AABB maths, the jump-reach formula, generator determinism, **every jump in 500 seeds being reachable**, no overlapping platforms, level structure, cube winding, the fly camera
 - *(milestone 2)* landing exactly on a platform, walls stopping movement, push-out from overlaps, the player settling on the ground, **jump height matching the formula**, short hops when jump is released early, coyote time, riding a moving platform, and the orbit camera's limits
 - *(milestone 2.5)* moving-platform movement matching the reported deltas, static platforms never moving, **the player staying on a generated moving platform for 5 seconds**, and a bounce reaching the predicted height
@@ -167,6 +184,7 @@ Options: `--seed N`, `--width W --height H`, `--no-vsync`, `--screen title|instr
 - *(milestone 4)* noise being deterministic, within −1..1 and smooth; terrain mesh size and unit-length normals; the water plane facing up; textures tiling seamlessly; the stone texture's block pattern
 - *(milestone 5)* frustum culling keeping boxes in view, culling boxes behind, beside and beyond the camera, and keeping boxes that only partly reach into view; the crystal icon glyph
 - *(playtest round 1)* the camera facing along the path; lives, score and game over; **new platform types appearing only from their level, and always on it**; longer levels; **side-path jumps reachable both ways** with the heart at the end; crumbling platforms falling and returning; **clouds only vanishing after flickering, and never solid while invisible**; lifts counting as reachable at their best height; ice making the player slide; **the high-score table staying in order, capped at 10, ignoring scores of 0, and surviving a save and load** (including a damaged file). The reachability, overlap and crystal tests now run over levels 1–6
+- *(cosy pass)* decorations standing on their own platform's top, **lamp posts only in the corners of big ordinary platforms** (about a third of them), bunting only on the start and goal platforms, and the same level always getting the same decorations; the new lantern glyph
 - *(milestone 1.5)* the lantern's pendulum hanging still at rest, swinging back when speeding up forwards (and holding the expected angle), overshooting and then settling within 2 seconds, swinging the other way when moving sideways, and never passing its limit
 - *(Lightkeeper update)* **the lighthouse burning down, going out exactly once and being rekindled**, never holding more than full fuel, longer levels getting more fuel; **an ignited lighthouse never going out or burning fuel**, and being fully lit after the ignition time; **every character in the story text existing in the pixel font**, and the relit lines repeating after the last one
 The game logic (`sr_core`) contains no OpenGL, which is why it can be tested without a window.
@@ -198,6 +216,8 @@ When the level is in view nothing can be skipped. Facing away, the main pass dra
 
 *These were measured before playtest round 1 (commit `628c97d`). Since then the scripted run starts facing along the path, and level 1 has 25 platforms. At frame 300 on seed 1, culling now draws 14 of 25 platforms and 5 of 9 models (28 draw calls, against 32 with culling off).*
 
+*Cosy pass: the decorations (lamp posts, bunting, cloud puffs) and the character's separate parts add draw calls, because each model part is drawn on its own: at frame 120 on seed 1 the scene now takes about 160 draw calls (it was about 80). That is still far below what a GPU handles easily, but the bunting pieces are an obvious next candidate for instanced rendering, like the platforms.*
+
 **Frame rate on my machine** (Release build, run with `--no-vsync` so the frame rate isn't capped at the monitor's refresh rate; FPS read from the title bar, averaged over about 10 seconds):
 
 | Machine | Setting | FPS |
@@ -228,7 +248,7 @@ Playtesting runs in rounds. Each round tests one tagged build, records the resul
 | Round | When | Build | Testers | Status |
 |---|---|---|---|---|
 | 1 | 7 Dec 2026 | `628c97d` | *(number)* | Done: 6 findings, all acted on ([results](docs/playtesting/round-1-results.md)) |
-| 2 | *(date)* | *(tag)* | | Planned: check the changes from round 1 and the Lightkeeper update (does it feel like a game now?) |
+| 2 | *(date)* | *(tag)* | | Planned: check the changes from round 1, the Lightkeeper update and the cosy pass (does it feel like a game now, and does it feel cosy?) |
 
 ## Project layout
 
@@ -239,7 +259,7 @@ src/
   gfx/    Shader, Mesh, Model (Assimp), Texture, ShadowMap, Renderer, UiRenderer
   audio/  IAudio + irrKlang and silent versions
   game/   (no OpenGL) LevelGenerator (platform types by level, side paths), Level (moving, crumbling and cloud platforms,
-          crystals, hearts, portal), RunState (lives and score), HighScores (top 10, saved to a file), Lighthouse (fuel and ignition), Pendulum (the lantern's swing),
+          crystals, hearts, portal), RunState (lives and score), HighScores (top 10, saved to a file), Lighthouse (fuel and ignition), Pendulum (the lantern's swing), Decor (where lamp posts and bunting go),
           Story (all the story text), Physics (JumpPhysics + collision), Frustum, Player,
           OrbitCamera, FlyCamera, Primitives, AABB
   util/   Resource path lookup, PixelFont, Perlin noise, procedural textures
@@ -340,6 +360,10 @@ classDiagram
             +addFuel(seconds)
             +ignite()
         }
+        class Decor {
+            <<functions>>
+            +placeDecorations(level)
+        }
         class Story {
             <<namespace>>
             +intro()
@@ -372,6 +396,7 @@ classDiagram
     App *-- RunState
     App *-- HighScoreTable
     App *-- Lighthouse
+    App ..> Decor : lamp posts, bunting
     App ..> Story
     App *-- OrbitCamera
     App *-- FlyCamera
@@ -430,6 +455,7 @@ The game delivers everything the proposal promised. Some details changed during 
 | Procedural terrain (a landscape below the level) | A procedural **sea of clouds** from the same Perlin-noise height field | Playtesters pointed out that a visible ground didn't fit a game called *Skyward* Ruins. The noise and mesh code is unchanged; the mesh is squeezed into cloud-sized billows and shaded as cloud, and the water was removed. |
 | Falls send you back to a checkpoint, with no limit | 3 lives, game over, and a score of levels cleared | Playtesters found the game endless with no sense of score. The falls counter is still shown on the level-complete screen. |
 | Moving platforms and bounce pads | Plus crumbling platforms, lifts, cloud platforms and ice, one new type per level | Playtesters had seen every platform type by the end of level 1. Introducing one type per level gives a sense of progression. |
+| The name **Skyward Ruins** | **Little Lantern** | The game grew from a tech demo about ruins in the sky into a cosy game about a small lantern-bearer keeping lighthouses lit. Once the character was redesigned to be friendly, the old name described neither the world nor the hero. The executable keeps its original name (`SkywardRuins.exe`), so the build steps and the CI workflow are unchanged. |
 | Collect crystals, enter an exit portal, in daylight | **The Lightkeeper story**: gather light particles and carry them to a lighthouse that is slowly burning out, at night; relighting it turns the sky golden | After playtesting, the game still felt like a tech demo with no identity. The story gives every system a reason to exist, and makes lighting (the lecture topic) the heart of the game's look. The rules are the same underneath (`Level` still tracks "crystals" and an open/closed goal), so all the existing tests still apply. |
 | Roadmap of 5 milestones in a set order | 6 pushes (milestone 2.5 added); finished before the planned dates | Milestone 3 was split in two to keep each push small and testable. |
 
@@ -472,7 +498,7 @@ This is my first OpenGL project, and most of these limitations come from learnin
 
 ## Assets and credits
 
-All models and sounds are original, generated by `tools/gen_assets.py` (run `python tools/gen_assets.py`). Since the Lightkeeper update the game uses the scavenger (with its lantern and scarf tails), heart, lighthouse, lighthouse lamp, light orb and beam models; the crystal and portal models are still generated but no longer used. Textures are generated in code at start-up, and the font is hand-drawn in `util/PixelFont.cpp`. No third-party art or audio is used.
+All models and sounds are original, generated by `tools/gen_assets.py` (run `python tools/gen_assets.py`). The game uses the scavenger (with its lantern, eyes and scarf tails), lighthouse, lighthouse lamp, light orb, beam, cloud puff, lamp post and bunting models; the crystal, portal and heart models are still generated but no longer used. Textures are generated in code at start-up, and the font is hand-drawn in `util/PixelFont.cpp`. No third-party art or audio is used.
 
 ## AI use
 

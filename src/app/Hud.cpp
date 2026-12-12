@@ -13,13 +13,14 @@ namespace {
 
 using Align = UiRenderer::Align;
 
-const glm::vec4 kWhite(1.0f, 1.0f, 1.0f, 1.0f);
-const glm::vec4 kSoft(0.85f, 0.90f, 1.0f, 0.9f);
+// Cosy pass: cream text and warm, rounded panels instead of white text on black boxes.
+const glm::vec4 kWhite(1.0f, 0.96f, 0.88f, 1.0f);
+const glm::vec4 kSoft(0.96f, 0.90f, 0.80f, 0.92f);
 const glm::vec4 kCrystal(1.0f, 0.82f, 0.45f, 1.0f); // light particles (warm gold since the Lightkeeper update)
 const glm::vec4 kGold(1.0f, 0.82f, 0.35f, 1.0f);
 const glm::vec4 kWarning(1.0f, 0.45f, 0.40f, 1.0f);
-const glm::vec4 kPanel(0.0f, 0.0f, 0.0f, 0.35f);
-const glm::vec4 kHeart(1.0f, 0.32f, 0.40f, 1.0f);
+const glm::vec4 kPanel(0.16f, 0.10f, 0.09f, 0.55f);
+const glm::vec4 kHeart(1.0f, 0.70f, 0.32f, 1.0f); // lives: little lanterns, warm orange
 const glm::vec4 kGood(0.55f, 1.0f, 0.55f, 1.0f);
 
 // "m:ss.t", e.g. 1:07.3
@@ -44,8 +45,8 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
     const float icon = 4.0f * k;                 // font pixel size: icons are 20x28 at 720p
     const float iconStep = 6.0f * icon;
     const float top = screen.y - margin - 7.0f * icon;
-    ui.rect(margin - 8.0f * k, top - 8.0f * k, iconStep * static_cast<float>(s.crystalsTotal) + 10.0f * k,
-            7.0f * icon + 16.0f * k, kPanel);
+    ui.roundRect(margin - 8.0f * k, top - 8.0f * k, iconStep * static_cast<float>(s.crystalsTotal) + 10.0f * k,
+                 7.0f * icon + 16.0f * k, 12.0f * k, kPanel);
     for (int i = 0; i < s.crystalsTotal; ++i) {
         const bool got = i < s.crystalsCollected;
         ui.text("*", margin + iconStep * static_cast<float>(i), top, icon,
@@ -55,15 +56,15 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
     // Lives, time, level and score (top-right).
     const std::string clock = formatTime(s.elapsedSeconds);
     const float right = screen.x - margin;
-    // Up to 5 lives are shown as hearts; more than that as one heart and a count ("& X7"),
+    // Up to 5 lives are shown as little lanterns; more than that as one lantern and a count ("% X7"),
     // so the panel never grows off the screen.
     std::string hearts;
     if (s.lives <= 5) {
         for (int i = 0; i < s.lives; ++i) {
-            hearts += i == 0 ? "&" : " &";
+            hearts += i == 0 ? "%" : " %";
         }
     } else {
-        hearts = "& X" + std::to_string(s.lives);
+        hearts = "% X" + std::to_string(s.lives);
     }
     const std::string levelLine = "LEVEL " + std::to_string(s.level) + "   SCORE " + std::to_string(s.score);
     // The panel is sized to fit its widest line (measured with the pixel font), plus padding,
@@ -74,7 +75,7 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
     const float pad = 14.0f * k;
     const float panelW = std::max({heartsW, clockW, levelW, 200.0f * k}) + 2.0f * pad;
     const float panelH = 128.0f * k;
-    ui.rect(right + pad * 0.6f - panelW, screen.y - margin - panelH + pad, panelW, panelH, kPanel);
+    ui.roundRect(right + pad * 0.6f - panelW, screen.y - margin - panelH + pad, panelW, panelH, 14.0f * k, kPanel);
     const bool lastLife = s.lives == 1 && !s.gameOver;
     ui.shadowedText(hearts, right, screen.y - margin - 28.0f * k, 4.0f * k,
                     lastLife ? withAlpha(kHeart, 0.4f + 0.6f * pulse) : kHeart, Align::Right);
@@ -83,22 +84,34 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
 
     // The lighthouse's fuel (top-centre): a bar that drains while you play. Under a quarter
     // it turns red and flashes. Hidden once the light is delivered.
+    // Cosy pass: drawn as a candle lying on its side that burns down from the right, with a
+    // little flame on the end that flickers. Under a quarter the wax blushes and pulses.
     if (!s.won && !s.igniting && !s.gameOver) {
-        const float barW = 320.0f * k, barH = 14.0f * k;
+        const float barW = 300.0f * k, barH = 16.0f * k;
         const float bx = screen.x * 0.5f - barW * 0.5f;
-        const float by = screen.y - margin - 50.0f * k;
+        const float by = screen.y - margin - 44.0f * k;
         const float f = std::clamp(s.lighthouseFuel, 0.0f, 1.0f);
         const bool low = f < 0.25f;
-        ui.rect(bx - 4.0f * k, by - 4.0f * k, barW + 8.0f * k, barH + 30.0f * k, kPanel);
-        ui.rect(bx, by, barW, barH, glm::vec4(0.08f, 0.06f, 0.05f, 0.9f));
-        const glm::vec4 fill = low ? withAlpha(kHeart, 0.45f + 0.55f * pulse) : kCrystal;
-        ui.rect(bx, by, barW * f, barH, fill);
-        ui.text("LIGHTHOUSE", screen.x * 0.5f, by + barH + 5.0f * k, 2.0f * k, low ? fill : kSoft, Align::Centre);
+        ui.roundRect(bx - 16.0f * k, by - 30.0f * k, barW + 52.0f * k, barH + 58.0f * k, 14.0f * k, kPanel);
+        ui.roundRect(bx, by, barW, barH, barH * 0.5f, glm::vec4(0.10f, 0.07f, 0.06f, 0.7f)); // where the wax was
+        const glm::vec4 wax = low ? glm::mix(glm::vec4(1.0f, 0.93f, 0.80f, 1.0f), glm::vec4(1.0f, 0.55f, 0.45f, 1.0f), pulse)
+                                  : glm::vec4(1.0f, 0.93f, 0.80f, 1.0f);
+        const float waxW = std::max(barW * f, barH);
+        ui.roundRect(bx, by, waxW, barH, barH * 0.5f, wax);
+        const float wickX = bx + waxW - 2.0f * k;
+        ui.rect(wickX - 1.5f * k, by + barH * 0.5f - 1.0f * k, 3.0f * k, 8.0f * k, glm::vec4(0.15f, 0.10f, 0.08f, 1.0f));
+        const float flick = 1.0f + 0.15f * std::sin(time * 13.0f) * std::sin(time * 7.3f);
+        const float fw = 14.0f * k * flick, fh = 22.0f * k * flick;
+        ui.roundRect(wickX - fw * 0.5f, by + barH * 0.5f + 4.0f * k, fw, fh, fw * 0.5f, glm::vec4(1.0f, 0.55f, 0.18f, 0.9f));
+        ui.roundRect(wickX - fw * 0.25f, by + barH * 0.5f + 6.0f * k, fw * 0.5f, fh * 0.55f, fw * 0.25f,
+                     glm::vec4(1.0f, 0.95f, 0.65f, 1.0f));
+        ui.text("LIGHTHOUSE", screen.x * 0.5f, by - 22.0f * k, 2.0f * k, low ? withAlpha(kHeart, 0.5f + 0.5f * pulse) : kSoft,
+                Align::Centre);
     }
 
     // All the light gathered: where to take it.
     if (s.portalOpen && !s.won && !s.igniting) {
-        ui.shadowedText("TAKE THE LIGHT TO THE LIGHTHOUSE", screen.x * 0.5f, screen.y - margin - 92.0f * k,
+        ui.shadowedText("CARRY THE LIGHT TO THE LIGHTHOUSE", screen.x * 0.5f, screen.y - margin - 92.0f * k,
                         3.0f * k, withAlpha(kCrystal, 0.6f + 0.4f * pulse), Align::Centre);
     }
 
@@ -126,7 +139,7 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
     // Touched the portal too early.
     if (s.lockedMessage > 0.0f && !s.won) {
         const float a = std::min(1.0f, s.lockedMessage); // fades out over the last second
-        ui.shadowedText("THE LIGHTHOUSE NEEDS EVERY PARTICLE OF LIGHT", screen.x * 0.5f, screen.y * 0.22f,
+        ui.shadowedText("THE LIGHTHOUSE NEEDS A LITTLE MORE LIGHT", screen.x * 0.5f, screen.y * 0.22f,
                         3.0f * k, withAlpha(kWarning, a), Align::Centre);
     }
 
@@ -146,10 +159,10 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
 
     // Game over: the last life is gone. The score is the number of levels cleared.
     if (s.gameOver) {
-        ui.rect(0.0f, 0.0f, screen.x, screen.y, glm::vec4(0.10f, 0.02f, 0.04f, 0.65f));
+        ui.rect(0.0f, 0.0f, screen.x, screen.y, glm::vec4(0.10f, 0.06f, 0.12f, 0.62f)); // a soft dusky blanket
         const float cx = screen.x * 0.5f;
-        ui.shadowedText("GAME OVER", cx, screen.y * 0.80f, 8.0f * k, kHeart, Align::Centre);
-        ui.shadowedText("THE DARK TAKES THE RUINS", cx, screen.y * 0.73f, 3.0f * k, kSoft, Align::Centre);
+        ui.shadowedText("GOODNIGHT", cx, screen.y * 0.80f, 8.0f * k, kGold, Align::Centre);
+        ui.shadowedText("THE LIGHTS REST FOR TONIGHT", cx, screen.y * 0.73f, 3.0f * k, kSoft, Align::Centre);
         ui.shadowedText("LIGHTHOUSES RELIT " + std::to_string(s.score), cx, screen.y * 0.66f, 4.5f * k, kWhite,
                         Align::Centre);
 
@@ -164,7 +177,7 @@ void draw(UiRenderer& ui, const HudState& s, float time) {
             for (int i = 0; i < HighScoreTable::kInitialsLength; ++i) {
                 const float x = x0 + static_cast<float>(i) * (box + gap);
                 const bool current = i == static_cast<int>(s.nameEntry.size());
-                ui.rect(x, y0, box, box * 1.2f, glm::vec4(0.0f, 0.0f, 0.0f, 0.5f));
+                ui.roundRect(x, y0, box, box * 1.2f, 10.0f * k, glm::vec4(0.16f, 0.10f, 0.09f, 0.6f));
                 ui.rect(x, y0, box, 5.0f * k, current ? withAlpha(kGold, pulse) : kSoft); // underline / cursor
                 if (i < static_cast<int>(s.nameEntry.size())) {
                     ui.shadowedText(std::string(1, s.nameEntry[static_cast<size_t>(i)]), x + box * 0.5f,

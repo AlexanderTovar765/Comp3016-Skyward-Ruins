@@ -24,7 +24,8 @@ const int MAT_GLOW      = 3; // pure added light: halos and lighthouse beams (ad
 
 // Platform surfaces (per instance)
 const float SURFACE_CLOUD = 1.0;
-const float SURFACE_ICE   = 2.0;
+const float SURFACE_ICE   = 2.0; // frosty planks
+const float SURFACE_CRATE = 3.0; // wobbly crates (crumbling platforms)
 
 uniform int   uMaterial;
 uniform float uSaturation;    // 1 = normal colour, 0 = greyscale (a locked portal)
@@ -85,6 +86,44 @@ float shadowFactor(vec3 n) {
 
 // Projects a texture along all three axes and blends by the normal, so scaled
 // boxes never show stretched UVs.
+// A small hash: a repeatable "random" number for a grid cell.
+float hash(vec2 p) {
+    return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453);
+}
+
+// Cosy pass: wooden planks on the tops of platforms. Planks run along X, 0.32 wide, with
+// dark gaps between them, staggered end joints, a little grain from the detail texture,
+// and each plank a slightly different shade.
+vec3 woodPlanks(vec3 pos) {
+    float w = 0.32;
+    float p = pos.z / w;
+    float id = floor(p);
+    float f = fract(p);
+    float gap = smoothstep(0.0, 0.06, f) * smoothstep(1.0, 0.94, f);
+    float shift = hash(vec2(id, 3.1));
+    float along = fract(pos.x / 1.4 + shift);
+    float joint = smoothstep(0.0, 0.012, along) * smoothstep(1.0, 0.988, along);
+    float grain = texture(uDetailTex, vec2(pos.x * 0.5 + shift * 7.0, id * 0.13 + f * 0.2)).r;
+    vec3 wood = vec3(0.60, 0.40, 0.23) * (0.80 + 0.30 * hash(vec2(id, 7.7))) * (0.82 + 0.32 * grain);
+    return wood * mix(0.35, 1.0, gap * joint);
+}
+
+// Moss and tiny flowers along the rim of a platform's top. `rim` is 1 at the edge.
+vec3 mossAndFlowers(vec3 albedo, vec3 pos, float rim) {
+    float moss = rim * (0.45 + 0.55 * texture(uDetailTex, pos.xz * 0.35).r);
+    albedo = mix(albedo, vec3(0.22, 0.40, 0.14), clamp(moss, 0.0, 1.0) * 0.85);
+    vec2 cell = floor(pos.xz / 0.16);
+    float h = hash(cell);
+    if (h > 0.80 && rim > 0.5) {
+        float d = length(fract(pos.xz / 0.16) - vec2(0.5));
+        float petal = smoothstep(0.24, 0.14, d);
+        float k = hash(cell + 9.3);
+        vec3 flower = k < 0.33 ? vec3(1.0, 0.55, 0.72) : (k < 0.66 ? vec3(1.0, 0.86, 0.32) : vec3(0.97, 0.96, 0.92));
+        albedo = mix(albedo, flower, petal);
+    }
+    return albedo;
+}
+
 vec3 triplanar(sampler2D tex, vec3 pos, vec3 n, float scale) {
     vec3 w = pow(abs(n), vec3(4.0));
     w /= (w.x + w.y + w.z);
@@ -140,9 +179,33 @@ void main() {
     vec2 e = min(fs.uv, 1.0 - fs.uv);
     float edge = smoothstep(0.0, 0.03, min(e.x, e.y));
 
-    if (uMaterial == MAT_STONE && fs.surface > SURFACE_ICE - 0.5) {
-        // Ice: pale, faintly showing the stone underneath, and very shiny.
-        albedo *= mix(triplanar(uStoneTex, fs.texPos, n, 0.5), vec3(1.0), 0.65);
+    float top = smoothstep(0.6, 0.9, n.y);                         // 1 on a platform's upward face
+    float rim = 1.0 - smoothstep(0.03, 0.14, min(e.x, e.y));       // 1 at the edge of a face
+
+    if (uMaterial == MAT_STONE && fs.surface > SURFACE_CRATE - 0.5) {
+        // Crate: light wood on every face, with a darker frame round the edge and a
+        // diagonal brace across it.
+        vec2 uv = fs.uv;
+        float boards = fract(uv.y * 4.0);
+        float gap = smoothstep(0.0, 0.05, boards) * smoothstep(1.0, 0.95, boards);
+        float grain = texture(uDetailTex, vec2(uv.x * 1.5, uv.y * 0.3 + fs.texPos.y)).r;
+        vec3 pine = vec3(0.74, 0.54, 0.32) * (0.85 + 0.25 * grain) * mix(0.55, 1.0, gap);
+        float frame = 1.0 - smoothstep(0.08, 0.11, min(e.x, e.y));
+        float brace = 1.0 - smoothstep(0.035, 0.06, abs(uv.x - uv.y));
+        vec3 dark = vec3(0.45, 0.30, 0.17) * (0.85 + 0.25 * grain);
+        albedo = mix(pine, dark, max(frame, brace));
+        albedo = mix(albedo, albedo * fs.color.rgb * 1.6, 0.25); // a hint of the platform colour (the warning flash shows here)
+        albedo *= mix(0.6, 1.0, edge);
+    } else if (uMaterial == MAT_STONE && fs.surface > SURFACE_ICE - 0.5) {
+        // Frosty planks: planks on top under a layer of frost that glitters, icy stone
+        // on the sides, and very shiny.
+        vec3 stone = triplanar(uStoneTex, fs.texPos, n, 0.5) * vec3(0.75, 0.85, 0.95);
+        vec3 frost = mix(woodPlanks(fs.texPos), vec3(0.86, 0.94, 1.0), 0.7);
+        albedo = mix(mix(stone, vec3(0.85, 0.93, 1.0), 0.45), frost, top);
+        vec2 cell = floor(fs.texPos.xz / 0.06);
+        float h = hash(cell);
+        float sparkle = step(0.985, h) * (0.5 + 0.5 * sin(uTime * 3.0 + h * 60.0)) * top;
+        albedo += vec3(sparkle) * 1.5;
         albedo *= mix(0.7, 1.0, edge);
         specStrength = 1.2;
         shininess = 120.0;
@@ -154,12 +217,15 @@ void main() {
         specStrength = 0.0;
         wrap = 0.6;
     } else if (uMaterial == MAT_STONE) {
-        // Stone, textured with fs.texPos (pinned to the platform, so it moves with it).
-        albedo *= triplanar(uStoneTex, fs.texPos, n, 0.5);
-        // Moss on upward-facing surfaces.
-        float moss = smoothstep(0.7, 0.95, n.y) * (0.55 + 0.45 * texture(uDetailTex, fs.texPos.xz * 0.15).r);
-        albedo = mix(albedo, vec3(0.13, 0.26, 0.07), moss * 0.6);
-        albedo *= mix(0.55, 1.0, edge);
+        // Cosy pass: warm stone on the sides, wooden planks on top with moss and little
+        // flowers round the rim. The platform's colour (its type) tints both a little.
+        // Everything is textured with fs.texPos, pinned to the platform, so it moves with it.
+        vec3 tint = albedo;
+        vec3 stone = mix(vec3(0.60, 0.54, 0.48), tint, 0.35) * triplanar(uStoneTex, fs.texPos, n, 0.5);
+        vec3 planks = mix(woodPlanks(fs.texPos), tint * 0.95, 0.35);
+        planks = mossAndFlowers(planks, fs.texPos, rim);
+        albedo = mix(stone, planks, top);
+        albedo *= mix(0.6, 1.0, edge);
     } else if (uMaterial == MAT_CLOUD_SEA) {
         albedo = cloudSeaAlbedo(fs.worldPos);
         wrap = 0.35;

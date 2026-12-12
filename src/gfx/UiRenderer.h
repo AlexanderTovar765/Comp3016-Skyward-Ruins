@@ -22,6 +22,10 @@ public:
 
     void begin(glm::ivec2 screenSize);
     void rect(float x, float y, float w, float h, const glm::vec4& color);
+    // A rectangle with rounded corners (cosy pass). A radius of half the height (or width)
+    // gives a pill or a circle. Still part of the same single draw call: each corner is
+    // rounded in the fragment shader from the vertex's position inside the rectangle.
+    void roundRect(float x, float y, float w, float h, float radius, const glm::vec4& color);
 
     // `y` is the bottom of the text; `pixel` is the size of one font pixel on screen.
     void text(const std::string& str, float x, float y, float pixel, const glm::vec4& color,
@@ -39,6 +43,8 @@ private:
     struct UiVertex {
         glm::vec2 pixel;
         glm::vec4 color;
+        glm::vec4 shape{0.0f}; // xy: position relative to the rectangle's centre; zw: half its size
+        float radius = 0.0f;   // corner radius in pixels (0 = sharp corners)
     };
 
     Shader m_shader;

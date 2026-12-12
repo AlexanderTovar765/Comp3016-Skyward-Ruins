@@ -13,6 +13,7 @@
 #include "game/Player.h"
 #include "game/Primitives.h"
 #include "game/HighScores.h"
+#include "game/Decor.h"
 #include "game/Lighthouse.h"
 #include "game/Pendulum.h"
 #include "game/Story.h"
@@ -511,7 +512,7 @@ TEST(every_crystal_can_be_reached) {
 // ---------------------------------------------------------------- Menus: pixel font
 
 TEST(pixel_font_glyphs_are_well_formed) {
-    const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+=/!?()<>'*&";
+    const std::string chars = "ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.,:-+=/!?()<>'*&%";
     for (char c : chars) {
         const char* const* rows = pixelfont::glyph(c);
         CHECK(rows != nullptr);
@@ -998,6 +999,45 @@ TEST(lantern_swings_back_when_running_and_settles) {
     CHECK(p.angle().x >= -Pendulum::kMaxAngle - 1e-6f);
     p.reset();
     CHECK(glm::length(p.angle()) == 0.0f);
+}
+
+// ---------------------------------------------------------------- Cosy pass (Little Lantern)
+
+TEST(decorations_stand_on_the_right_platforms) {
+    const LevelGenerator gen{JumpPhysics{}};
+    int lampPosts = 0, bigNormal = 0;
+    for (uint32_t seed = 1; seed <= 100; ++seed) {
+        const LevelDesc level = gen.generate(seed, 1 + static_cast<int>(seed % 5));
+        const auto decor = placeDecorations(level);
+        CHECK(decor.size() == placeDecorations(level).size()); // same level, same decorations
+        int bunting = 0;
+        for (const Decoration& d : decor) {
+            const PlatformDesc& p = level.platforms[static_cast<size_t>(d.platform)];
+            const AABB onTop = p.bounds().expanded({0.0f, 0.01f, 0.0f});
+            CHECK(onTop.contains(d.a));                        // stands on its platform's top...
+            CHECK(std::abs(d.a.y - p.top()) < 1e-4f);
+            if (d.kind == Decoration::Kind::LampPost) {
+                ++lampPosts;
+                CHECK(p.type == PlatformType::Normal);         // ...only on ordinary platforms that stay put...
+                CHECK(p.halfExtents.x >= kLampPostMinHalfSize && p.halfExtents.z >= kLampPostMinHalfSize);
+                // ...in a corner, out of the way.
+                CHECK(std::abs(d.a.x - p.centre.x) > p.halfExtents.x * 0.5f);
+                CHECK(std::abs(d.a.z - p.centre.z) > p.halfExtents.z * 0.5f);
+            } else {
+                ++bunting;
+                CHECK(p.type == PlatformType::Start || p.type == PlatformType::Goal);
+                CHECK(onTop.contains(d.b));
+                CHECK(glm::length(d.b - d.a) > 1.0f);
+            }
+        }
+        CHECK(bunting == 2); // one string on the start platform, one on the goal
+        for (const PlatformDesc& p : level.platforms) {
+            bigNormal += (p.type == PlatformType::Normal && p.halfExtents.x >= kLampPostMinHalfSize &&
+                          p.halfExtents.z >= kLampPostMinHalfSize) ? 1 : 0;
+        }
+    }
+    // About one in three of the big ordinary platforms gets a lamp post.
+    CHECK(lampPosts > bigNormal / 5 && lampPosts < bigNormal / 2);
 }
 
 } // This part of the code is for the namespace

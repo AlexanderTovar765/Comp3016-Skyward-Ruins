@@ -12,9 +12,10 @@ namespace {
 
 using Align = UiRenderer::Align;
 
-const glm::vec4 kWhite(1.0f, 1.0f, 1.0f, 1.0f);
-const glm::vec4 kSoft(0.85f, 0.90f, 1.0f, 0.9f);
-const glm::vec4 kAccent(0.35f, 0.95f, 1.0f, 1.0f); // crystal cyan
+// Cosy pass: cream text, a warm accent and rounded, warm panels.
+const glm::vec4 kWhite(1.0f, 0.96f, 0.88f, 1.0f);
+const glm::vec4 kSoft(0.96f, 0.90f, 0.80f, 0.92f);
+const glm::vec4 kAccent(1.0f, 0.70f, 0.40f, 1.0f); // warm lantern orange
 const glm::vec4 kGold(1.0f, 0.82f, 0.35f, 1.0f);
 
 // Fades between 35% and 100% opacity so "press Enter" prompts catch the eye.
@@ -38,9 +39,9 @@ void drawTitle(UiRenderer& ui, float time, const std::string& topScore) {
 
     // The title bobs gently, like the floating platforms.
     const float bob = 6.0f * k * std::sin(time * 1.5f);
-    ui.shadowedText("SKYWARD", cx, s.y * 0.66f + bob, 11.0f * k, kWhite, Align::Centre);
-    ui.shadowedText("RUINS", cx, s.y * 0.50f + bob, 11.0f * k, kAccent, Align::Centre);
-    ui.shadowedText("THE LAST LIGHTKEEPER", cx, s.y * 0.42f, 3.5f * k, glm::vec4(1.0f, 0.82f, 0.45f, 1.0f), Align::Centre);
+    ui.shadowedText("LITTLE", cx, s.y * 0.66f + bob, 11.0f * k, kWhite, Align::Centre);
+    ui.shadowedText("LANTERN", cx, s.y * 0.50f + bob, 11.0f * k, kGold, Align::Centre);
+    ui.shadowedText("CARRY THE LIGHT HOME", cx, s.y * 0.42f, 3.5f * k, kSoft, Align::Centre);
 
     if (!topScore.empty()) {
         ui.shadowedText("HIGH SCORE  " + topScore, cx, s.y * 0.33f, 3.0f * k, kGold, Align::Centre);
@@ -80,8 +81,8 @@ void drawInstructions(UiRenderer& ui, float time) {
     const float panelW = 1000.0f * k, panelH = 640.0f * k;
     const float left = cx - panelW * 0.5f, bottom = (s.y - panelH) * 0.5f;
     ui.rect(0.0f, 0.0f, s.x, s.y, glm::vec4(0.02f, 0.04f, 0.10f, 0.35f));
-    ui.rect(left, bottom, panelW, panelH, glm::vec4(0.03f, 0.06f, 0.14f, 0.82f));
-    ui.rect(left, bottom + panelH - 4.0f * k, panelW, 4.0f * k, kAccent); // accent line along the top
+    ui.roundRect(left, bottom, panelW, panelH, 22.0f * k, glm::vec4(0.17f, 0.11f, 0.10f, 0.86f));
+    ui.roundRect(left + 24.0f * k, bottom + panelH - 10.0f * k, panelW - 48.0f * k, 4.0f * k, 2.0f * k, kAccent); // accent line
 
     float y = bottom + panelH - 70.0f * k;
     ui.text("HOW TO PLAY", cx, y, 6.0f * k, kWhite, Align::Centre);
@@ -93,13 +94,13 @@ void drawInstructions(UiRenderer& ui, float time) {
     y -= 56.0f * k;
     ui.text("GOAL", x, y, px, kGold);
     y -= line;
-    ui.text("GATHER EVERY PARTICLE OF LIGHT, THEN CARRY IT TO THE", x, y, px, kSoft);
+    ui.text("GATHER EVERY SPARK OF LIGHT, THEN CARRY IT TO THE", x, y, px, kSoft);
     y -= line;
-    ui.text("LIGHTHOUSE. IF THE LIGHTHOUSE BURNS OUT FIRST, YOU LOSE A LIFE.", x, y, px, kSoft);
+    ui.text("LIGHTHOUSE. IF ITS CANDLE BURNS DOWN FIRST, YOU LOSE A LANTERN.", x, y, px, kSoft);
     y -= line;
-    ui.text("3 LIVES. A FALL COSTS ONE. SCORE = LIGHTHOUSES RELIT.", x, y, px, kSoft);
+    ui.text("3 LANTERNS. A TUMBLE COSTS ONE. SCORE = LIGHTHOUSES RELIT.", x, y, px, kSoft);
     y -= line;
-    ui.text("NEW PLATFORMS APPEAR AS YOU GO. SIDE PATHS MAY HIDE A LIFE.", x, y, px, kSoft);
+    ui.text("NEW PLATFORMS APPEAR AS YOU GO. SIDE PATHS HIDE SPARE LANTERNS.", x, y, px, kSoft);
 
     y -= line * 1.5f;
     const float controlsTop = y;
@@ -123,32 +124,32 @@ void drawInstructions(UiRenderer& ui, float time) {
     // (added after playtest round 1) show the level they first appear on.
     struct Key { const char* label; glm::vec4 colour; };
     const Key keys[] = {
-        {"START", {0.35f, 0.65f, 0.35f, 1.0f}},
-        {"PLATFORM", {0.80f, 0.72f, 0.58f, 1.0f}},
-        {"MOVING", {0.35f, 0.55f, 0.95f, 1.0f}},
-        {"BOUNCE PAD", {0.98f, 0.55f, 0.15f, 1.0f}},
-        {"LIGHTHOUSE", {0.65f, 0.45f, 0.95f, 1.0f}},
-        {"CRUMBLING  L2", {0.80f, 0.45f, 0.32f, 1.0f}},
-        {"LIFT       L3", {0.20f, 0.78f, 0.68f, 1.0f}},
-        {"CLOUD      L4", {0.74f, 0.64f, 1.00f, 1.0f}},
-        {"ICE        L5", {0.62f, 0.86f, 1.00f, 1.0f}},
+        {"START", {0.45f, 0.72f, 0.40f, 1.0f}},
+        {"PLATFORM", {0.66f, 0.46f, 0.28f, 1.0f}},
+        {"MOVING", {0.40f, 0.60f, 0.98f, 1.0f}},
+        {"BOUNCE PAD", {1.00f, 0.58f, 0.28f, 1.0f}},
+        {"LIGHTHOUSE", {0.72f, 0.55f, 0.95f, 1.0f}},
+        {"CRATE      L2", {0.80f, 0.60f, 0.38f, 1.0f}},
+        {"LIFT       L3", {0.38f, 0.82f, 0.72f, 1.0f}},
+        {"CLOUD      L4", {0.97f, 0.90f, 1.00f, 1.0f}},
+        {"FROST      L5", {0.80f, 0.92f, 1.00f, 1.0f}},
     };
     // It sits beside the controls, below the goal text, with slightly tighter lines.
     const float keyX = left + panelW - 300.0f * k;
-    const float keyLine = 25.0f * k;
+    const float keyLine = 22.5f * k;
     float keyY = controlsTop;
     ui.text("KEY", keyX, keyY, px, kGold);
     keyY -= line;
     for (const Key& key : keys) {
-        ui.rect(keyX, keyY - 2.0f * k, 20.0f * k, 20.0f * k, key.colour);
+        ui.roundRect(keyX, keyY - 2.0f * k, 20.0f * k, 20.0f * k, 6.0f * k, key.colour);
         ui.text(key.label, keyX + 34.0f * k, keyY, px, kSoft);
         keyY -= keyLine;
     }
     ui.text("*", keyX + 2.0f * k, keyY - 2.0f * k, 3.0f * k, glm::vec4(1.0f, 0.82f, 0.45f, 1.0f)); // light: warm gold
     ui.text("LIGHT", keyX + 34.0f * k, keyY, px, kSoft);
     keyY -= keyLine;
-    ui.text("&", keyX + 2.0f * k, keyY - 2.0f * k, 3.0f * k, glm::vec4(1.0f, 0.32f, 0.40f, 1.0f));
-    ui.text("EXTRA LIFE", keyX + 34.0f * k, keyY, px, kSoft);
+    ui.text("%", keyX + 2.0f * k, keyY - 2.0f * k, 3.0f * k, glm::vec4(1.0f, 0.70f, 0.32f, 1.0f));
+    ui.text("SPARE LANTERN", keyX + 34.0f * k, keyY, px, kSoft);
 
     ui.text("PRESS ENTER TO PLAY", cx, bottom + 34.0f * k, 4.0f * k, blink(kGold, time), Align::Centre);
 }
